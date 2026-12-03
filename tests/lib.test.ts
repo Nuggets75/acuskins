@@ -4,6 +4,7 @@ import { decodeDDS, encodeDDS, mipChain, ddsInfo } from '../src/lib/dds';
 import { readScm, writeScm, boneRestWorld, invertRigid } from '../src/lib/scm';
 import { readSca } from '../src/lib/sca';
 import { stockSkinsScd } from '../src/lib/pack';
+import { buildAcuCache, loadAcu, acuFileList, FACTION_KEYS, CACHE_MARKER } from '../src/lib/acu';
 import { existsSync } from 'node:fs';
 
 const FIX = new URL('./fixtures/', import.meta.url).pathname;
@@ -17,6 +18,28 @@ function npy(path: string): Uint8Array {
 export async function libTests(check: (name: string, ok: boolean, info?: string) => void) {
   const zip = await ZipReader.open(await openAsBlob(FIX + 'units_subset.scd'));
   check('zip entries', zip.entries.length > 50, String(zip.entries.length));
+
+  // browser cache of the ACU files: small, and loads exactly like units.scd
+  {
+    const parts = await buildAcuCache(zip, FACTION_KEYS);
+    const bytes = concatBytes(parts);
+    check('acu cache size', bytes.length < 25e6, (bytes.length / 1e6).toFixed(1) + ' MB');
+    const cz = await ZipReader.open(new Blob([bytes as BlobPart]));
+    check('acu cache marker', !!cz.find(CACHE_MARKER));
+    let same = true, info = '';
+    for (const f of FACTION_KEYS) {
+      for (const path of acuFileList(f)) {
+        const a = zip.find(path), b = cz.find(path);
+        if (!a) continue;
+        if (!b || b.name !== a.name) { same = false; info = 'missing ' + path; continue; }
+        const [da, db] = [await zip.read(a), await cz.read(b)];
+        if (da.length !== db.length || da.some((v, i) => v !== db[i])) { same = false; info = 'differs ' + path; }
+      }
+      const [x, y] = [await loadAcu(zip, f), await loadAcu(cz, f)];
+      if (x.lods[0].scmName !== y.lods[0].scmName || x.lods[1].mesh.vertexCount !== y.lods[1].mesh.vertexCount || !!x.walk !== !!y.walk) { same = false; info = 'load differs ' + f; }
+    }
+    check('acu cache matches units.scd', same, info);
+  }
 
   // DDS decode matches Pillow for DXT5, DXT1, DXT3
   for (const [path, ref] of [

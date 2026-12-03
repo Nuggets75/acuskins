@@ -1,4 +1,5 @@
-// IndexedDB persistence: the skin pack (autosave) and the game folder handle.
+// IndexedDB persistence: the skin pack (autosave), the ACU files taken from
+// units.scd, and the game folder handle.
 const DB = 'acuskins';
 
 function db(): Promise<IDBDatabase> {
@@ -27,6 +28,18 @@ export async function kvSet(key: string, value: unknown): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const t = d.transaction('kv', 'readwrite');
       t.objectStore('kv').put(value, key);
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+    });
+  } catch { /* storage unavailable: ignore */ }
+}
+
+export async function kvDel(key: string): Promise<void> {
+  try {
+    const d = await db();
+    await new Promise<void>((resolve, reject) => {
+      const t = d.transaction('kv', 'readwrite');
+      t.objectStore('kv').delete(key);
       t.oncomplete = () => resolve();
       t.onerror = () => reject(t.error);
     });

@@ -3,11 +3,18 @@
 A browser editor for Supreme Commander: Forged Alliance (FAF) commander skins.
 Pick a preset (bunny costume, santa, camo, chrome...) or build your own with
 colour layers, procedural patterns, decals, hand painting and add-on parts
-(hats, ears, horns, wings, your own 3D models). The site writes one
-`skins.scd` file into the game's `gamedata` folder.
+(hats, ears, horns, wings, your own 3D models). The result is one
+`skins.scd` file that goes into the game's `gamedata` folder.
 
 Everything runs client-side. The site never hosts or uploads game files: it
-reads the ACU meshes and textures from the user's own `units.scd`.
+reads the ACU meshes and textures from the user's own `units.scd` (picked
+with a normal file input) and keeps just the ACU files from it (about 20 MB)
+in IndexedDB, so later visits open without picking anything.
+
+Chrome does not let websites open or write folders under `C:\Program Files`
+or `C:\Program Files (x86)`, which is where Steam installs the game by
+default. So installing is a download plus a manual copy; writing skins.scd
+directly is offered for Steam libraries elsewhere.
 
 ## How it works in the game
 

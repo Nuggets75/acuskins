@@ -42,7 +42,7 @@ export type Request =
   | { type: 'export'; entries: { faction: FactionKey; skin: Skin }[] };
 
 export type Reply =
-  | { type: 'opened'; factions: FactionKey[] }
+  | { type: 'opened'; factions: FactionKey[]; cache?: Blob }
   | { type: 'loaded'; info: FactionInfo }
   | { type: 'baked'; result: BakeReply }
   | { type: 'progress'; label: string; value: number }

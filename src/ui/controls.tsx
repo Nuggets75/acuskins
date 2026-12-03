@@ -120,3 +120,17 @@ export function IconButton({ title, onClick, children, active, disabled, danger 
 }
 
 export const PALETTE = ['#ffffff', '#d9d9d9', '#8c8c8c', '#3a3a3a', '#111111', '#c8102e', '#ff7518', '#f5c400', '#3cb043', '#1e88e5', '#5b1a7a', '#ff3d8b', '#7b4b2a', '#e3b448'];
+
+/** A path shown as code with a copy button (for pasting into Explorer or a file dialog). */
+export function PathBox({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(path).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {});
+  };
+  return (
+    <span className="path-box">
+      <code>{path}</code>
+      <button className="small-btn" onClick={copy} title="Copy path">{copied ? 'Copied' : 'Copy'}</button>
+    </span>
+  );
+}

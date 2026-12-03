@@ -6,6 +6,7 @@ import { canUseFolders, pickGameFolder, ensurePermission, installPack, uninstall
 import { stockSkinsScd } from '../lib/pack';
 import { kvSet } from './persist';
 import { Icon } from './icons';
+import { PathBox } from './controls';
 
 export function downloadStockSkins() {
   downloadParts([stockSkinsScd() as BlobPart], 'skins.scd');
@@ -90,35 +91,37 @@ export function ExportDialog() {
               </label>
             ))}
           </div>
-          {installed && (
-            <p className="small muted">
-              Currently in the game folder: {installed.kind === 'acuskins' ? `ACU Skins pack (${Object.entries(installed.manifest?.factions ?? {}).map(([f, v]) => `${FACTIONS[f as FactionKey]?.name}: ${v?.name}`).join(', ') || 'empty'})` : installed.kind === 'stock' ? 'the original skins.scd' : installed.kind === 'missing' ? 'no skins.scd (it was deleted)' : 'a skins.scd from somewhere else (it will be backed up)'}
-            </p>
-          )}
           {progress && (
             <div className="progress"><div className="bar" style={{ width: `${Math.round(progress.value * 100)}%` }} /><span>{progress.label}</span></div>
           )}
           {done && <div className="success"><Icon.check /> {done}</div>}
           <div className="export-actions">
-            {canUseFolders() && (
-              <button className="primary big" disabled={!chosen.length || !!progress} onClick={install}>
-                <Icon.sparkle /> {gameDir ? 'Install into game folder' : 'Choose game folder and install'}
-              </button>
-            )}
-            <button className="big" disabled={!chosen.length || !!progress} onClick={download}><Icon.download /> Download skins.scd{built ? ` (${(built.size / 1e6).toFixed(1)} MB)` : ''}</button>
+            <button className="primary big" disabled={!chosen.length || !!progress} onClick={download}><Icon.download /> Download skins.scd{built ? ` (${(built.size / 1e6).toFixed(1)} MB)` : ''}</button>
           </div>
-          <details className="manual" open={!canUseFolders()}>
-            <summary>Manual install</summary>
-            <ol>
-              <li>Open <code>{FA_PATH_HINT}</code></li>
-              <li>Replace <b>skins.scd</b> there with the downloaded file.</li>
-              <li>Start a game. To remove the skins, put the original skins.scd back (button below), or use Steam's "Verify integrity of game files".</li>
-            </ol>
-          </details>
+          <ol className="steps">
+            <li>Open the game's gamedata folder: paste this into the Explorer address bar.
+              <PathBox path={FA_PATH_HINT} />
+              Game in another Steam library? In Steam, right-click Forged Alliance, Manage, Browse local files, then open <b>gamedata</b>.</li>
+            <li>Move the downloaded <b>skins.scd</b> there and replace the existing file.</li>
+            <li>Start a game. Skins only change between games, not in a running one.</li>
+          </ol>
+          {canUseFolders() && (
+            <div className="direct">
+              <span className="muted small">Game in a Steam library outside C:\Program Files? Then the site can write skins.scd for you. Chrome does not allow this for anything inside Program Files.</span>
+              <button disabled={!chosen.length || !!progress} onClick={install}>
+                <Icon.sparkle /> {gameDir ? 'Install into game folder' : 'Choose gamedata folder and install'}
+              </button>
+              {installed && (
+                <span className="small muted">
+                  Currently in the game folder: {installed.kind === 'acuskins' ? `ACU Skins pack (${Object.entries(installed.manifest?.factions ?? {}).map(([f, v]) => `${FACTIONS[f as FactionKey]?.name}: ${v?.name}`).join(', ') || 'empty'})` : installed.kind === 'stock' ? 'the original skins.scd' : installed.kind === 'missing' ? 'no skins.scd (it was deleted)' : 'a skins.scd from somewhere else (it will be backed up)'}
+                </span>
+              )}
+            </div>
+          )}
           <div className="restore">
-            <span className="muted small">Deleted or overwrote skins.scd by accident?</span>
+            <span className="muted small">To remove the skins, or if you deleted or overwrote skins.scd by accident, put the original back:</span>
             <button onClick={downloadStockSkins}><Icon.download /> Original skins.scd</button>
-            {gameDir && installed?.kind !== 'stock' && <button onClick={uninstall}><Icon.reset /> Restore original in game folder</button>}
+            {gameDir && installed && installed.kind !== 'stock' && <button onClick={uninstall}><Icon.reset /> Restore original in game folder</button>}
           </div>
         </div>
       </div>

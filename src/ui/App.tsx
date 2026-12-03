@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore, store } from './store';
-import { openFile, openGameFolder, reopenLastFolder, lastFolderName } from './actions';
-import { canUseFolders, FA_PATH_HINT } from './install';
+import { openFile, openCached } from './actions';
+import { FA_PATH_HINT } from './install';
+import { PathBox } from './controls';
 import { Editor } from './Editor';
 import { Icon } from './icons';
 import { downloadStockSkins } from './ExportDialog';
@@ -21,10 +22,11 @@ function LoadScreen() {
   const phase = useStore((s) => s.phase);
   const error = useStore((s) => s.error);
   const [drag, setDrag] = useState(false);
-  const [last, setLast] = useState<string | null>(null);
+  const [checking, setChecking] = useState(true);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (canUseFolders()) lastFolderName().then(setLast); }, []);
-  const busy = phase === 'opening';
+  // ACU files kept from an earlier visit: straight into the editor
+  useEffect(() => { openCached().finally(() => setChecking(false)); }, []);
+  const busy = phase === 'opening' || checking;
   return (
     <div className={'load-screen' + (drag ? ' drag' : '')}
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
@@ -37,22 +39,19 @@ function LoadScreen() {
           <div className="busy"><div className="spinner" />Reading the ACU models…</div>
         ) : (
           <>
+            <p className="hint">The ACU models come from your own game install. Pick <b>units.scd</b> once; the site keeps the ACU files from it (about 20 MB) in this browser, so next time it opens straight away.</p>
+            <ol className="steps">
+              <li>Click <b>Choose units.scd</b> below.</li>
+              <li>Paste this into the address bar of the file dialog and press Enter:
+                <PathBox path={FA_PATH_HINT} />
+                Game in another Steam library? In Steam, right-click Forged Alliance, Manage, Browse local files, then open <b>gamedata</b>.</li>
+              <li>Select <b>units.scd</b>.</li>
+            </ol>
             <div className="load-actions">
-              {canUseFolders() && last && (
-                <button className="primary big" onClick={() => reopenLastFolder().catch((e) => store.set({ error: e.message }))}>
-                  <Icon.folder size={18} /> Continue with your game folder
-                </button>
-              )}
-              {canUseFolders() && (
-                <button className={last ? 'big' : 'primary big'} onClick={openGameFolder}>
-                  <Icon.folder size={18} /> Open Forged Alliance folder
-                </button>
-              )}
-              <button className="big" onClick={() => input.current?.click()}><Icon.file size={18} /> Choose units.scd</button>
-              <input ref={input} type="file" accept=".scd,.zip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) openFile(f); }} />
+              <button className="primary big" onClick={() => input.current?.click()}><Icon.file size={18} /> Choose units.scd</button>
+              <input ref={input} type="file" accept=".scd" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openFile(f); }} />
             </div>
-            <p className="hint">The ACU models come from your own game install, from <b>units.scd</b> in:<br /><code>{FA_PATH_HINT}</code><br />
-              {canUseFolders() ? 'Opening the folder lets the site install your skins with one click later.' : 'You can also drag units.scd onto this page.'}</p>
+            <p className="hint">You can also drag units.scd onto this page.</p>
             {error && <div className="error-box"><Icon.warn /> {error}</div>}
           </>
         )}

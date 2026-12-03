@@ -1,6 +1,10 @@
-// Reading units.scd from, and writing skins.scd to, the game folder.
-// Chromium browsers can do this directly (File System Access API); other
-// browsers get a download plus instructions.
+// Writing skins.scd into the game folder.
+// Chromium browsers can do this directly (File System Access API), but never
+// under C:\Program Files or C:\Program Files (x86): Chrome blocks those folders
+// for websites, and that is where Steam puts the game by default. So the
+// download plus a manual copy is the main path, direct install the extra.
+// units.scd itself is always opened with a plain file input, which has no
+// such block.
 import { ZipReader } from '../lib/zip';
 import { MANIFEST, PackManifest, emptySkinsScd } from '../lib/pack';
 
@@ -37,8 +41,10 @@ export async function ensurePermission(dir: FileSystemDirectoryHandle, mode: 're
   return (await h.requestPermission?.({ mode })) === 'granted';
 }
 
-export async function readUnits(dir: FileSystemDirectoryHandle): Promise<File> {
-  return (await dir.getFileHandle('units.scd')).getFile();
+export async function hasPermission(dir: FileSystemDirectoryHandle, mode: 'read' | 'readwrite' = 'readwrite'): Promise<boolean> {
+  const h = dir as PermHandle;
+  if (!h.queryPermission) return true;
+  try { return (await h.queryPermission({ mode })) === 'granted'; } catch { return false; }
 }
 
 export interface InstalledState { kind: 'stock' | 'acuskins' | 'other' | 'missing'; manifest?: PackManifest; size: number }

@@ -1,6 +1,6 @@
 // Static facts about the four ACUs (verified against units.scd and the FAF
 // blueprints / unit scripts) plus asset loading from a units.scd archive.
-import { ZipReader } from './zip';
+import { ZipReader, writeStoredZip, type ZipInput } from './zip';
 import { decodeDDS, RGBAImage } from './dds';
 import { readScm, ScmMesh } from './scm';
 import { readSca, ScaAnim } from './sca';
@@ -236,23 +236,43 @@ function fmt(buf: Uint8Array): 'DXT1' | 'DXT5' {
   return f === 'DXT1' ? 'DXT1' : 'DXT5';
 }
 
-export async function loadAcu(zip: ZipReader, key: FactionKey): Promise<AcuAsset> {
+/** Every file loadAcu reads for one faction, relative to units/<id>/.
+ *  The browser cache of game files is built from this list too. */
+export function acuFiles(key: FactionKey) {
   const def = FACTIONS[key];
   const id = def.id.toLowerCase();
-  const dir = `units/${id}/`;
+  return {
+    dir: `units/${id}/`,
+    lod0: { scm: `${id}_lod0.scm`, albedo: `${id}_albedo.dds`, spec: `${id}_specteam.dds`, normals: `${id}_normalsts.dds`, extra: [`${id}_normals.dds`] },
+    lod1: { scm: `${id}_lod1.scm`, albedo: `${id}_lod1_albedo.dds`, spec: `${id}_lod1_specteam.dds`, normals: `${id}_lod1_normalsts.dds`, extra: [] as string[] },
+    walk: def.walk,
+  };
+}
+
+export function acuFileList(key: FactionKey): string[] {
+  const f = acuFiles(key);
+  const names = [f.walk];
+  for (const l of [f.lod0, f.lod1]) names.push(l.scm, l.albedo, l.spec, l.normals, ...l.extra);
+  return names.map((n) => f.dir + n);
+}
+
+export async function loadAcu(zip: ZipReader, key: FactionKey): Promise<AcuAsset> {
+  const def = FACTIONS[key];
+  const files = acuFiles(key);
+  const dir = files.dir;
   const entry = (n: string) => {
     const e = zip.find(dir + n);
     if (!e) throw new Error(`units.scd is missing ${def.id}/${n}`);
     return e;
   };
-  const lod = async (prefix: string, normalsFile: string, extraNames: string[]): Promise<LodAsset> => {
-    const scmE = entry(`${prefix}.scm`);
-    const albE = entry(`${prefix.replace('_lod0', '')}_albedo.dds`);
-    const spE = entry(`${prefix.replace('_lod0', '')}_specteam.dds`);
-    const nE = entry(normalsFile);
+  const lod = async (l: typeof files.lod0): Promise<LodAsset> => {
+    const scmE = entry(l.scm);
+    const albE = entry(l.albedo);
+    const spE = entry(l.spec);
+    const nE = entry(l.normals);
     const [scmB, albB, spB, nB] = await Promise.all([zip.read(scmE), zip.read(albE), zip.read(spE), zip.read(nE)]);
     const extra: LodAsset['extra'] = [];
-    for (const n of extraNames) {
+    for (const n of l.extra) {
       const e = zip.find(dir + n);
       if (!e) continue;
       const b = await zip.read(e);
@@ -266,10 +286,32 @@ export async function loadAcu(zip: ZipReader, key: FactionKey): Promise<AcuAsset
       formats: { albedo: fmt(albB), spec: fmt(spB), normals: fmt(nB) },
     };
   };
-  const lod0 = await lod(`${id}_lod0`, `${id}_normalsts.dds`, [`${id}_normals.dds`]);
-  const lod1 = await lod(`${id}_lod1`, `${id}_lod1_normalsts.dds`, []);
+  const lod0 = await lod(files.lod0);
+  const lod1 = await lod(files.lod1);
   let walk: ScaAnim | undefined;
-  const we = zip.find(dir + def.walk);
+  const we = zip.find(dir + files.walk);
   if (we) walk = readSca(await zip.read(we));
   return { def, lods: [lod0, lod1], walk };
+}
+
+/** Marker entry of a cache archive built by buildAcuCache. */
+export const CACHE_MARKER = 'acuskins-cache.json';
+/** Bump when acuFileList changes, so old browser caches are rebuilt. */
+export const CACHE_VERSION = 1;
+
+export function hasAcu(zip: ZipReader, key: FactionKey): boolean {
+  return !!zip.find(acuFiles(key).dir + acuFiles(key).lod0.scm);
+}
+
+/** Copies just the ACU files out of units.scd (about 20 MB of 1.1 GB) into a
+ *  small archive the browser can keep, with original entry names. */
+export async function buildAcuCache(zip: ZipReader, factions: FactionKey[]): Promise<Uint8Array[]> {
+  const files: ZipInput[] = [{ name: CACHE_MARKER, data: new TextEncoder().encode(JSON.stringify({ version: CACHE_VERSION, factions })) }];
+  for (const f of factions) {
+    for (const path of acuFileList(f)) {
+      const e = zip.find(path);
+      if (e) files.push({ name: e.name, data: await zip.read(e) });
+    }
+  }
+  return writeStoredZip(files);
 }

@@ -1,9 +1,9 @@
 // User actions that touch the engine, storage or several parts of state.
 import { Engine } from './engine';
 import { store, toast, setSkin, editSkin, type Pack } from './store';
-import { kvGet, kvSet } from './persist';
-import { pickGameFolder, readUnits, ensurePermission, readInstalled } from './install';
-import { FACTION_KEYS, FACTIONS, type FactionKey } from '../lib/acu';
+import { kvGet, kvSet, kvDel } from './persist';
+import { readInstalled, hasPermission } from './install';
+import { FACTION_KEYS, FACTIONS, CACHE_VERSION, type FactionKey } from '../lib/acu';
 import { PRESET_BY_ID } from '../lib/presets';
 import { emptySkin, uid, cloneSkin, type Skin, type Layer, type Part } from '../lib/skin';
 import { fill, pattern, decal, paint, part } from '../lib/factory';
@@ -26,18 +26,29 @@ store.subscribe(() => {
   saveTimer = setTimeout(() => { kvSet('pack', store.get().pack); }, 800);
 });
 
-async function afterOpen(file: Blob, name: string) {
+interface GameCache { version: number; blob: Blob; source: string }
+
+async function afterOpen(file: Blob, name: string, fromCache = false) {
   store.set({ phase: 'opening', error: null });
   try {
-    const available = await engine.open(file);
+    const { factions: available, cache } = await engine.open(file);
+    if (cache) await kvSet('gameCache', { version: CACHE_VERSION, blob: cache, source: name } satisfies GameCache);
     const saved = await kvGet<Pack>('pack');
     const pack: Pack = { uef: null, aeon: null, cybran: null, seraphim: null };
     if (saved) for (const f of FACTION_KEYS) if (saved[f]?.format === 'acuskin') pack[f] = saved[f];
     const userPresets = (await kvGet<Skin[]>('userPresets')) ?? [];
-    store.set({ available, pack, phase: 'editor', sourceName: name, past: [], future: [], userPresets });
+    // a game folder connected for direct installs earlier (handle only, no permission yet)
+    const gameDir = (await kvGet<FileSystemDirectoryHandle>('gameDir')) ?? null;
+    store.set({ available, pack, phase: 'editor', sourceName: name, past: [], future: [], userPresets, gameDir });
     await selectFaction(available[0]);
   } catch (e) {
-    store.set({ phase: 'load', error: (e as Error).message });
+    if (fromCache) {
+      // a broken cache must never lock anyone out: drop it and ask for units.scd again
+      await kvDel('gameCache');
+      store.set({ phase: 'load', error: null });
+    } else {
+      store.set({ phase: 'load', error: (e as Error).message });
+    }
   }
 }
 
@@ -45,31 +56,22 @@ export async function openFile(file: File) {
   await afterOpen(file, file.name);
 }
 
-export async function openGameFolder() {
-  try {
-    const dir = await pickGameFolder();
-    await kvSet('gameDir', dir);
-    store.set({ gameDir: dir });
-    await afterOpen(await readUnits(dir), 'units.scd');
-  } catch (e) {
-    if ((e as Error).name === 'AbortError') return;
-    store.set({ error: (e as Error).message });
+/** Opens the ACU files kept from an earlier visit. False when there are none.
+ *  Runs once per page load. */
+let cachedTry: Promise<boolean> | null = null;
+export function openCached(): Promise<boolean> {
+  if (!cachedTry) cachedTry = tryCached();
+  return cachedTry;
+}
+
+async function tryCached(): Promise<boolean> {
+  const c = await kvGet<GameCache>('gameCache');
+  if (!c || c.version !== CACHE_VERSION || !(c.blob instanceof Blob)) {
+    if (c) await kvDel('gameCache');
+    return false;
   }
-}
-
-/** Reopen the folder picked last time (needs a click for the permission prompt). */
-export async function reopenLastFolder(): Promise<boolean> {
-  const dir = await kvGet<FileSystemDirectoryHandle>('gameDir');
-  if (!dir) return false;
-  if (!(await ensurePermission(dir))) return false;
-  store.set({ gameDir: dir });
-  await afterOpen(await readUnits(dir), 'units.scd');
-  return true;
-}
-
-export async function lastFolderName(): Promise<string | null> {
-  const dir = await kvGet<FileSystemDirectoryHandle>('gameDir');
-  return dir ? dir.name : null;
+  await afterOpen(c.blob, c.source, true);
+  return store.get().phase === 'editor';
 }
 
 export async function selectFaction(f: FactionKey) {
@@ -228,7 +230,8 @@ export async function loadSkinFile(file: File) {
 
 export async function refreshInstalled() {
   const dir = store.get().gameDir;
-  if (!dir) return null;
+  // without a granted permission every read fails, which would look like a deleted skins.scd
+  if (!dir || !(await hasPermission(dir))) return null;
   try { return await readInstalled(dir); } catch { return null; }
 }
 

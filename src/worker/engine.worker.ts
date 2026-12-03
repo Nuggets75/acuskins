@@ -2,7 +2,7 @@
 // Background worker: reads units.scd, bakes skins for the preview and builds
 // the skins.scd archive, so the page never freezes.
 import { ZipReader } from '../lib/zip';
-import { loadAcu, FACTION_KEYS, FactionKey, AcuAsset } from '../lib/acu';
+import { loadAcu, FACTION_KEYS, FactionKey, AcuAsset, hasAcu, buildAcuCache, CACHE_MARKER } from '../lib/acu';
 import { buildLodBase, bake, prepareBake, runLayers, finishBake, LodBase, BakeResult, PreparedBake } from '../lib/bake';
 import { computeAnchors, Anchors } from '../lib/parts/place';
 import { buildArchive, lodFiles } from '../lib/pack';
@@ -121,9 +121,11 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
       case 'open': {
         zip = await ZipReader.open(msg.file);
         assets.clear(); bases.clear(); anchorsOf.clear(); prepared.clear(); snaps.clear(); lastLayers.clear();
-        const ok = FACTION_KEYS.filter((f) => zip!.find(`units/${({ uef: 'uel0001', aeon: 'ual0001', cybran: 'url0001', seraphim: 'xsl0001' })[f]}/${({ uef: 'uel0001', aeon: 'ual0001', cybran: 'url0001', seraphim: 'xsl0001' })[f]}_lod0.scm`));
+        const ok = FACTION_KEYS.filter((f) => hasAcu(zip!, f));
         if (!ok.length) throw new Error('This file does not contain the ACU models. Pick units.scd from the gamedata folder of Forged Alliance.');
-        post({ type: 'opened', factions: ok });
+        // a full units.scd: hand back the few MB we need so the page can keep them
+        const cache = zip.find(CACHE_MARKER) ? undefined : new Blob((await buildAcuCache(zip, ok)) as BlobPart[]);
+        post({ type: 'opened', factions: ok, cache });
         break;
       }
       case 'load': {
