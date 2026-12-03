@@ -34,6 +34,18 @@ export function Viewport() {
   const [showUpgrades, setShowUpgrades] = useState(false);
   const [gizmoMode, setGizmoMode] = useState<'translate' | 'rotate' | 'scale'>('translate');
   const meshSig = useRef('');
+  // W / E / R switch the part gizmo like in most 3D tools
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') || e.ctrlKey || e.metaKey) return;
+      if (store.get().selection?.kind !== 'part') return;
+      const m = ({ w: 'translate', e: 'rotate', r: 'scale' } as const)[e.key.toLowerCase() as 'w' | 'e' | 'r'];
+      if (m) { setGizmoMode(m); store.set({ tool: 'orbit' }); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // create viewer
   useEffect(() => {
@@ -271,9 +283,9 @@ export function Viewport() {
         </div>
         {isPart && tool === 'orbit' && (
           <div className="vp-group">
-            <button className={'icon-btn' + (gizmoMode === 'translate' ? ' active' : '')} title="Move part" onClick={() => setGizmoMode('translate')}><Icon.move /></button>
-            <button className={'icon-btn' + (gizmoMode === 'rotate' ? ' active' : '')} title="Rotate part" onClick={() => setGizmoMode('rotate')}><Icon.rotate /></button>
-            <button className={'icon-btn' + (gizmoMode === 'scale' ? ' active' : '')} title="Scale part" onClick={() => setGizmoMode('scale')}><Icon.scale /></button>
+            <button className={'icon-btn' + (gizmoMode === 'translate' ? ' active' : '')} title="Move part (W)" onClick={() => setGizmoMode('translate')}><Icon.move /></button>
+            <button className={'icon-btn' + (gizmoMode === 'rotate' ? ' active' : '')} title="Rotate part (E)" onClick={() => setGizmoMode('rotate')}><Icon.rotate /></button>
+            <button className={'icon-btn' + (gizmoMode === 'scale' ? ' active' : '')} title="Resize part (R). Centre handle keeps proportions" onClick={() => setGizmoMode('scale')}><Icon.scale /></button>
           </div>
         )}
         <div className="vp-group team">
