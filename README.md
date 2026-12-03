@@ -40,10 +40,15 @@ reads the ACU meshes and textures from the user's own `units.scd`.
 docker compose up -d --build
 ```
 
-The container serves the static site on port 80 (mapped to 8095 in
-`docker-compose.yml`). In Nginx Proxy Manager add a proxy host
-`acu.doodlepros.com` -> `http://<docker-host>:8095` with SSL. No volumes,
-no environment variables, no backend.
+`docker-compose.yml` builds straight from this GitHub repo, so it can be
+pasted into Dockhand as a stack without cloning. The container serves the
+static site on port 80, mapped to 8093. In Nginx Proxy Manager add a proxy
+host `acu.doodlepros.com` -> `http://<docker-host>:8093` with SSL. No
+volumes, no environment variables, no backend.
+
+To update after a push: rebuild without cache (`docker compose build
+--no-cache && docker compose up -d`, or redeploy with rebuild in Dockhand),
+then hard-refresh the page.
 
 ## Develop
 

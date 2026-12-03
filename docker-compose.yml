@@ -1,8 +1,10 @@
 services:
   acuskins:
-    build: .
+    build:
+      # builds straight from GitHub, so this file works pasted into Dockhand
+      context: https://github.com/Nuggets75/acuskins.git#main
     image: acuskins:latest
     container_name: acuskins
     restart: unless-stopped
     ports:
-      - "8095:80"
+      - "8093:80"
