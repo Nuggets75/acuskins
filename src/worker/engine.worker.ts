@@ -34,6 +34,18 @@ async function asset(f: FactionKey) {
   return p;
 }
 
+const recent: FactionKey[] = [];
+/** Large per-faction caches are kept for the two most recently used ACUs only. */
+function touch(f: FactionKey) {
+  const i = recent.indexOf(f);
+  if (i >= 0) recent.splice(i, 1);
+  recent.unshift(f);
+  while (recent.length > 2) {
+    const old = recent.pop()!;
+    for (const lod of ['0', '1']) { bases.delete(old + lod); prepared.delete(old + lod); snaps.delete(old + lod); lastLayers.delete(old + lod); }
+  }
+}
+
 async function base(f: FactionKey, lod: 0 | 1) {
   const key = f + lod;
   let b = bases.get(key);
@@ -63,6 +75,7 @@ function meshPayload(r: BakeResult, stock: number): MeshPayload {
 }
 
 async function doBake(f: FactionKey, lod: 0 | 1, skin: Skin) {
+  touch(f);
   const b = await base(f, lod);
   const a = await asset(f);
   const anc = await anchors(f);
@@ -155,13 +168,15 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         for (const e of msg.entries) {
           const a = await asset(e.faction);
           const anc = await anchors(e.faction);
-          for (const lod of [0, 1] as const) {
+          const lods = a.def.lods === 2 ? ([0, 1] as const) : ([0] as const);
+          for (const lod of lods) {
             post({ type: 'progress', label: `${a.def.name}: ${lod === 0 ? 'close-up' : 'distance'} model`, value: step / (n * 2) });
             const b = await base(e.faction, lod);
             const r = bake(b, e.skin, { images, anchors: anc, lod0Mesh: a.lods[0].mesh });
             files.push(...lodFiles(b, r));
-            step++;
+            step += 2 / lods.length;
           }
+          if (!recent.includes(e.faction)) { bases.delete(e.faction + '0'); bases.delete(e.faction + '1'); }
           manifest.factions[e.faction] = { name: e.skin.name, preset: e.skin.preset };
         }
         post({ type: 'progress', label: 'Packing skins.scd', value: 1 });

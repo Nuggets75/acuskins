@@ -74,7 +74,7 @@ export async function lastFolderName(): Promise<string | null> {
 
 export async function selectFaction(f: FactionKey) {
   if (store.get().faction === f && store.get().lastBake?.faction === f) return;
-  store.set({ faction: f, selection: null, lastBake: null, tool: 'orbit' });
+  store.set({ faction: f, selection: null, lastBake: null, tool: 'orbit', lod: FACTIONS[f].lods === 1 ? 0 : store.get().lod });
   const s = store.get();
   if (!s.info[f]) {
     try {

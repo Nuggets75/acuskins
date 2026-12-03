@@ -24,6 +24,8 @@ export interface FactionDef {
   /** bone whose top we treat as the head for hats */
   headBone: string;
   color: string;
+  /** mesh LODs the blueprint actually uses (Seraphim: only the close-up model) */
+  lods: 1 | 2;
 }
 
 const opt = (id: string, name: string, show: string[] = [], hide: string[] = []): UpgradeOption => ({ id, name, show, hide });
@@ -33,7 +35,7 @@ export const FACTIONS: Record<FactionKey, FactionDef> = {
     key: 'uef', id: 'UEL0001', name: 'UEF', shader: 'uef', uniformScale: 0.105,
     walk: 'uel0001_a001.sca', walkRate: 1.7,
     defaultHidden: ['Right_Upgrade', 'Left_Upgrade', 'Back_Upgrade_B01'],
-    headBone: 'Head', color: '#3b82f6',
+    headBone: 'Head', color: '#3b82f6', lods: 2,
     slots: [
       { id: 'LCH', name: 'Left arm', options: [
         opt('AdvancedEngineering', 'Tech 2 Engineering Suite', ['Left_Upgrade']),
@@ -58,7 +60,7 @@ export const FACTIONS: Record<FactionKey, FactionDef> = {
     key: 'aeon', id: 'UAL0001', name: 'Aeon', shader: 'aeon', uniformScale: 0.018,
     walk: 'ual0001_awalk.sca', walkRate: 2.5,
     defaultHidden: ['Back_Upgrade', 'Right_Upgrade', 'Left_Upgrade'],
-    headBone: 'Head', color: '#22c55e',
+    headBone: 'Head', color: '#22c55e', lods: 2,
     slots: [
       { id: 'LCH', name: 'Left arm', options: [
         opt('AdvancedEngineering', 'Tech 2 Engineering Suite', ['Left_Upgrade']),
@@ -84,7 +86,7 @@ export const FACTIONS: Record<FactionKey, FactionDef> = {
     key: 'cybran', id: 'URL0001', name: 'Cybran', shader: 'cybran', uniformScale: 0.16,
     walk: 'url0001_awalk02.sca', walkRate: 1.45,
     defaultHidden: ['Back_Upgrade', 'Right_Upgrade'],
-    headBone: 'Head', color: '#ef4444',
+    headBone: 'Head', color: '#ef4444', lods: 2,
     slots: [
       { id: 'LCH', name: 'Left arm', options: [
         opt('AdvancedEngineering', 'Tech 2 Engineering Suite', ['Right_Upgrade']),
@@ -108,7 +110,7 @@ export const FACTIONS: Record<FactionKey, FactionDef> = {
     key: 'seraphim', id: 'XSL0001', name: 'Seraphim', shader: 'seraphim', uniformScale: 0.05,
     walk: 'xsl0001_awalk.sca', walkRate: 1.1,
     defaultHidden: ['Back_Upgrade', 'Right_Upgrade', 'Left_Upgrade'],
-    headBone: 'Torso', color: '#eab308',
+    headBone: 'Torso', color: '#eab308', lods: 1,
     slots: [
       { id: 'LCH', name: 'Left arm', options: [
         opt('AdvancedEngineering', 'Tech 2 Engineering Suite', ['Left_Upgrade']),

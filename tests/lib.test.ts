@@ -3,6 +3,8 @@ import { ZipReader, writeStoredZip, concatBytes } from '../src/lib/zip';
 import { decodeDDS, encodeDDS, mipChain, ddsInfo } from '../src/lib/dds';
 import { readScm, writeScm, boneRestWorld, invertRigid } from '../src/lib/scm';
 import { readSca } from '../src/lib/sca';
+import { stockSkinsScd } from '../src/lib/pack';
+import { existsSync } from 'node:fs';
 
 const FIX = new URL('./fixtures/', import.meta.url).pathname;
 
@@ -79,6 +81,15 @@ export async function libTests(check: (name: string, ok: boolean, info?: string)
 
   const sca = readSca(await zip.read('units/uel0001/uel0001_a001.sca'));
   check('sca parse', sca.boneNames[0] === 'UEL0001' && sca.frameTimes.length === 77, `${sca.boneNames.length} bones ${sca.duration}s`);
+
+  const stock = stockSkinsScd();
+  const sz = await ZipReader.open(new Blob([stock as BlobPart]));
+  check('stock skins.scd rebuilds', stock.length === 271 && sz.entries.length === 1 && sz.entries[0].name === 'skins/');
+  const orig = '/mnt/user-data/uploads/gamedata/skins.scd';
+  if (existsSync(orig)) {
+    const o = readFileSync(orig);
+    check('stock skins.scd byte-identical', o.length === stock.length && o.every((b, i) => b === stock[i]));
+  }
 
   const z = concatBytes(writeStoredZip([{ name: 'a/b.txt', data: new TextEncoder().encode('hello') }]));
   const zr = await ZipReader.open(new Blob([z as BlobPart]));

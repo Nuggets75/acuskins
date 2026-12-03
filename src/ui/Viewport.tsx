@@ -282,7 +282,7 @@ export function Viewport() {
         </div>
         <div className="vp-group">
           <button className={showUpgrades ? 'on' : ''} onClick={() => setShowUpgrades(!showUpgrades)} title="Preview with upgrades">Upgrades{upCount ? ` (${upCount})` : ''}</button>
-          <Segmented value={String(lod) as '0' | '1'} options={[{ id: '0', name: 'Close', title: 'Close-up model' }, { id: '1', name: 'Far', title: 'Model used when zoomed out' }]} onChange={(x) => store.set({ lod: x === '1' ? 1 : 0 })} />
+          {def.lods === 2 && <Segmented value={String(lod) as '0' | '1'} options={[{ id: '0', name: 'Close', title: 'Close-up model' }, { id: '1', name: 'Far', title: 'Model the game uses when zoomed out' }]} onChange={(x) => store.set({ lod: x === '1' ? 1 : 0 })} />}
           <button className={'icon-btn' + (walk ? ' active' : '')} title="Walk animation" onClick={() => store.set({ walk: !walk, tool: 'orbit' })}>{walk ? <Icon.pause /> : <Icon.play />}</button>
         </div>
         <div className="vp-group">
