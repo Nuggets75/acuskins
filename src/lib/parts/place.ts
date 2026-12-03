@@ -27,6 +27,48 @@ function bbox(mesh: ScmMesh, verts: number[]) {
   return { mn, mx };
 }
 
+/** Highest surface point straight above/below (x, z) on triangles of the given bones. */
+function surfaceY(mesh: ScmMesh, bones: Set<number>, x: number, z: number): number | null {
+  let best: number | null = null;
+  const P = mesh.pos, I = mesh.indices;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2];
+    if (!bones.has(mesh.boneIdx[a * 4])) continue;
+    const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) < 1e-9) continue;
+    const w0 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+    const w1 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+    const w2 = 1 - w0 - w1;
+    if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+    const y = w0 * P[a * 3 + 1] + w1 * P[b * 3 + 1] + w2 * P[c * 3 + 1];
+    if (best === null || y > best) best = y;
+  }
+  return best;
+}
+
+/** Most rearward (or frontward) surface point along a horizontal ray at (x, y). */
+function surfaceZ(mesh: ScmMesh, bones: Set<number>, x: number, y: number, front: boolean): number | null {
+  let best: number | null = null;
+  const P = mesh.pos, I = mesh.indices;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2];
+    if (!bones.has(mesh.boneIdx[a * 4])) continue;
+    const ax = P[a * 3], ay = P[a * 3 + 1], bx = P[b * 3], by = P[b * 3 + 1], cx = P[c * 3], cy = P[c * 3 + 1];
+    const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(d) < 1e-9) continue;
+    const w0 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d;
+    const w1 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+    const w2 = 1 - w0 - w1;
+    if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+    const z = w0 * P[a * 3 + 2] + w1 * P[b * 3 + 2] + w2 * P[c * 3 + 2];
+    if (best === null || (front ? z > best : z < best)) best = z;
+  }
+  return best;
+}
+
+const boneSet = (mesh: ScmMesh, names: string[]) => new Set(names.map((n) => mesh.bones.findIndex((b) => b.name.toLowerCase() === n.toLowerCase())).filter((i) => i >= 0));
+
 export function computeAnchors(mesh: ScmMesh, def: FactionDef): Anchors {
   const all = bbox(mesh, Array.from({ length: mesh.vertexCount }, (_, i) => i));
   const height = all.mx[1] - all.mn[1];
@@ -46,7 +88,11 @@ export function computeAnchors(mesh: ScmMesh, def: FactionDef): Anchors {
   const headW = Math.max(tb.mx[0] - tb.mn[0], (tb.mx[2] - tb.mn[2]) * 0.8);
   // narrow visor heads (UEF) and the Seraphim crest would make hats tiny
   const headSize = Math.min(Math.max(headW, height * 0.115), height * 0.3);
-  const headTop: Anchor = { bone: headName, pos: [0, hb.mx[1], cz], size: headSize };
+  // hats sit on the surface at the centre of the head, not on the highest
+  // vertex (spikes and fins would leave them floating)
+  const headBones = boneSet(mesh, [headName]);
+  const topY = surfaceY(mesh, headBones, 0, cz) ?? hb.mx[1];
+  const headTop: Anchor = { bone: headName, pos: [0, Math.min(hb.mx[1], topY), cz], size: headSize };
   void cx;
   const realHead = /^head$/i.test(headName);
   // face: middle of a real head; for a crest-head the front of its top slice
@@ -60,8 +106,16 @@ export function computeAnchors(mesh: ScmMesh, def: FactionDef): Anchors {
   const torV = bonesVerts(mesh, [torsoName]);
   const tob = bbox(mesh, torV);
   const torsoW = tob.mx[0] - tob.mn[0];
-  const back: Anchor = { bone: torsoName, pos: [0, tob.mn[1] + (tob.mx[1] - tob.mn[1]) * 0.75, tob.mn[2]], size: Math.min(torsoW * 0.6, height * 0.35) };
-  const chest: Anchor = { bone: torsoName, pos: [0, tob.mn[1] + (tob.mx[1] - tob.mn[1]) * 0.6, tob.mx[2]], size: back.size };
+  const torsoBones = boneSet(mesh, [torsoName]);
+  // back and chest: the surface on the centre line, not the outermost vertex
+  // (shoulder pads and fins stick out further than the spine)
+  const backY = tob.mn[1] + (tob.mx[1] - tob.mn[1]) * 0.72;
+  const backZ = surfaceZ(mesh, torsoBones, 0, backY, false) ?? tob.mn[2];
+  const chestY = tob.mn[1] + (tob.mx[1] - tob.mn[1]) * 0.6;
+  const chestZ = surfaceZ(mesh, torsoBones, 0, chestY, true) ?? tob.mx[2];
+  const backSize = Math.min(Math.max(torsoW * 0.5, height * 0.12), height * 0.35);
+  const back: Anchor = { bone: torsoName, pos: [0, backY, backZ], size: backSize };
+  const chest: Anchor = { bone: torsoName, pos: [0, chestY, chestZ], size: backSize };
 
   // pelvis: the root bone, unless it only carries helper geometry (Seraphim)
   let pelvisName = rootName;

@@ -48,7 +48,6 @@ export const PRESETS: Preset[] = [
   }),
   mk('royal', 'Royal Gold', ['fancy'], ['#d4af37', '#5b1a7a'], (s) => {
     s.layers.push(fill('Gold plating', '#e3b448', 'chrome', { detail: 0.65 }));
-    s.layers.push(fill('Royal purple', '#5b1a7a', 'satin', { groups: ['weapons', 'feet'], detail: 0.55 }));
     s.parts.push(part('crown'));
     s.parts.push(part('cape', { slots: [{ color: '#5b1a7a', finish: 'satin', glow: 0 }, { color: '#e3b448', finish: 'metal', glow: 0 }] }));
   }),

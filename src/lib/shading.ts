@@ -71,10 +71,14 @@ const aeon: FactionShading = {
   finish(f, glow) {
     switch (f) {
       case 'keep': return null;
-      case 'matte': return { r: 0.2, g: 0.78, b: 0, tc: 0 };
+      // full metal raises the albedo to the power 0.05: every channel below
+      // ~75 percent would round to 0 in an 8-bit texture (gold turns red), so
+      // metal and chrome use a moderate metallic value; matte and satin use
+      // r >= 0.54 because lower values cap the albedo multiplier at 0.66
+      case 'matte': return { r: 0.6, g: 0.85, b: 0, tc: 0 };
       case 'satin': return { r: 0.6, g: 0.42, b: 0, tc: 0 };
-      case 'metal': return { r: 0.37, g: 0.3, b: 0, tc: 0 };
-      case 'chrome': return { r: 0.37, g: 0.05, b: 0, tc: 0 };
+      case 'metal': return { r: 0.3, g: 0.3, b: 0, tc: 0 };
+      case 'chrome': return { r: 0.31, g: 0.05, b: 0, tc: 0 };
       case 'glow': return { r: 0.6, g: 0.42, b: 0.1 + 0.45 * sat(glow), tc: 0 };
       case 'team': return { r: 0.4, g: 0.4, b: 0, tc: 0.4 };
     }
@@ -149,12 +153,10 @@ const seraphim: FactionShading = {
     const bb = Math.max(0, Math.min(lim, (t0 + t1) * 0.5 / 0.8 - 0.415));
     const gg = Math.max(0, Math.min(lim, t2 / 0.8 - 0.47));
     const effR = (bb + 0.4) * 0.8;
-    // the red channel only reaches the screen through that emission: use it
-    // to warm clearly reddish targets, never neutral ones
-    let rr = Math.min(0.4, bb);
-    const warm = t0 - Math.max(t1, t2);
-    if (warm > 0.06) rr = Math.min(0.95, 0.4 + warm / (1.5 * Math.max(0.25, effR)));
-    out[0] = rr; out[1] = gg; out[2] = bb;
+    // the red channel only reaches the screen through that emission, which
+    // makes things glow in game; keep it below the threshold
+    void effR;
+    out[0] = Math.min(0.4, bb); out[1] = gg; out[2] = bb;
   },
 };
 

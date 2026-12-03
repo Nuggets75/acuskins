@@ -370,7 +370,7 @@ export const PARTS: PartDef[] = [
   {
     id: 'cape', name: 'Cape', category: 'Costume', anchor: 'back',
     slots: [{ name: 'Outside', slot: S('#b91c1c', 'satin') }, { name: 'Lining', slot: S('#111111', 'satin') }],
-    params: [P('length', 'Length', 0.8, 3, 1.8), P('width', 'Width', 0.6, 2.2, 1.3), P('flare', 'Flare', 0, 1, 0.5)],
+    params: [P('length', 'Length', 0.8, 4, 2.4), P('width', 'Width', 0.6, 2.6, 1.6), P('flare', 'Flare', 0, 1, 0.5)],
     build: (p) => {
       const m = emptyMesh();
       const cols = 14, rows = 14;
@@ -381,7 +381,8 @@ export const PARTS: PartDef[] = [
           const u = i / cols - 0.5, v = j / rows;
           const w = p.width * (0.6 + p.flare * v * 0.6);
           const x = u * w;
-          const z = -Math.cos(u * Math.PI) * 0.18 - v * 0.35 - Math.sin(v * Math.PI * 3 + u * 6) * 0.03 * v - (side ? 0 : th);
+          // slight wrap at the shoulders, hanging back and flaring towards the hem
+          const z = -0.06 - Math.cos(u * Math.PI) * 0.06 * (1 - v) - v * (0.15 + 0.3 * p.flare) - Math.sin(v * Math.PI * 3 + u * 6) * 0.03 * v - (side ? 0 : th);
           m.pos.push(x, -v * p.length, z);
           m.slot.push(side ? 1 : 0);
         }
