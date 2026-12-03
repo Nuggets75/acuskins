@@ -1,0 +1,8 @@
+services:
+  acuskins:
+    build: .
+    image: acuskins:latest
+    container_name: acuskins
+    restart: unless-stopped
+    ports:
+      - "8095:80"

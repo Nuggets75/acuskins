@@ -1,0 +1,231 @@
+// User actions that touch the engine, storage or several parts of state.
+import { Engine } from './engine';
+import { store, toast, setSkin, editSkin, type Pack } from './store';
+import { kvGet, kvSet } from './persist';
+import { pickGameFolder, readUnits, ensurePermission, readInstalled } from './install';
+import { FACTION_KEYS, FACTIONS, type FactionKey } from '../lib/acu';
+import { PRESET_BY_ID } from '../lib/presets';
+import { emptySkin, uid, cloneSkin, type Skin, type Layer, type Part } from '../lib/skin';
+import { fill, pattern, decal, paint, part } from '../lib/factory';
+import { STICKERS, stickerDataUrl } from '../lib/stickers';
+
+export const engine = new Engine();
+engine.onBakeStart = () => store.set({ baking: true });
+engine.onBaked = (r) => {
+  const s = store.get();
+  if (r.faction === s.faction && r.lod === s.lod) store.set({ baking: false, lastBake: r });
+  else store.set({ baking: false });
+};
+engine.onError = (m) => { store.set({ baking: false }); toast(m, 'error'); };
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+store.subscribe(() => {
+  const s = store.get();
+  if (s.phase !== 'editor') return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { kvSet('pack', store.get().pack); }, 800);
+});
+
+async function afterOpen(file: Blob, name: string) {
+  store.set({ phase: 'opening', error: null });
+  try {
+    const available = await engine.open(file);
+    const saved = await kvGet<Pack>('pack');
+    const pack: Pack = { uef: null, aeon: null, cybran: null, seraphim: null };
+    if (saved) for (const f of FACTION_KEYS) if (saved[f]?.format === 'acuskin') pack[f] = saved[f];
+    store.set({ available, pack, phase: 'editor', sourceName: name, past: [], future: [] });
+    await selectFaction(available[0]);
+  } catch (e) {
+    store.set({ phase: 'load', error: (e as Error).message });
+  }
+}
+
+export async function openFile(file: File) {
+  await afterOpen(file, file.name);
+}
+
+export async function openGameFolder() {
+  try {
+    const dir = await pickGameFolder();
+    await kvSet('gameDir', dir);
+    store.set({ gameDir: dir });
+    await afterOpen(await readUnits(dir), 'units.scd');
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return;
+    store.set({ error: (e as Error).message });
+  }
+}
+
+/** Reopen the folder picked last time (needs a click for the permission prompt). */
+export async function reopenLastFolder(): Promise<boolean> {
+  const dir = await kvGet<FileSystemDirectoryHandle>('gameDir');
+  if (!dir) return false;
+  if (!(await ensurePermission(dir))) return false;
+  store.set({ gameDir: dir });
+  await afterOpen(await readUnits(dir), 'units.scd');
+  return true;
+}
+
+export async function lastFolderName(): Promise<string | null> {
+  const dir = await kvGet<FileSystemDirectoryHandle>('gameDir');
+  return dir ? dir.name : null;
+}
+
+export async function selectFaction(f: FactionKey) {
+  store.set({ faction: f, selection: null, lastBake: null, tool: 'orbit' });
+  const s = store.get();
+  if (!s.info[f]) {
+    try {
+      const info = await engine.load(f);
+      store.set({ info: { ...store.get().info, [f]: info } });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
+}
+
+export function applyPreset(id: string, allFactions = false) {
+  const p = PRESET_BY_ID.get(id);
+  if (!p) return;
+  const s = store.get();
+  const targets = allFactions ? s.available : [s.faction];
+  const missing = targets.filter((f) => !s.info[f]);
+  const go = () => {
+    const st = store.get();
+    const pack = { ...st.pack };
+    for (const f of targets) {
+      const info = st.info[f];
+      if (info) pack[f] = p.build(f, info.anchors);
+    }
+    store.set({ pack, past: [...st.past.slice(-80), st.pack], future: [], selection: null, leftTab: 'layers' });
+    toast(`${p.name} applied${allFactions ? ' to every ACU' : ''}`);
+  };
+  if (missing.length) Promise.all(missing.map((f) => engine.load(f).then((info) => store.set({ info: { ...store.get().info, [f]: info } })))).then(go);
+  else go();
+}
+
+export function startEmpty() {
+  const s = store.get();
+  setSkin(s.faction, emptySkin(s.faction, `${FACTIONS[s.faction].name} custom`));
+  store.set({ leftTab: 'layers' });
+}
+
+export function resetToStock() {
+  const s = store.get();
+  setSkin(s.faction, null);
+  store.set({ selection: null });
+}
+
+export function ensureSkin(): Skin {
+  const s = store.get();
+  let sk = s.pack[s.faction];
+  if (!sk) { sk = emptySkin(s.faction, `${FACTIONS[s.faction].name} custom`); setSkin(s.faction, sk); }
+  return sk;
+}
+
+export function addLayer(kind: Layer['type']) {
+  ensureSkin();
+  const s = store.get();
+  const info = s.info[s.faction];
+  let layer: Layer;
+  switch (kind) {
+    case 'fill': layer = fill('Colour', '#c8102e', 'satin'); break;
+    case 'pattern': layer = pattern('Pattern', 'camo', ['#4b5320', '#2f3a1f', '#6b5b3e', '#1d1f17'], 'matte'); break;
+    case 'paint': layer = paint('Paint'); break;
+    case 'decal': {
+      const st = STICKERS[0];
+      const imgId = uid('i');
+      editSkin((sk) => { sk.images.push({ id: imgId, name: 'sticker:' + st.id, src: stickerDataUrl(st) }); });
+      const a = info?.anchors.chest;
+      layer = decal('Decal', imgId, { pos: a ? a.pos : [0, 0, 0], normal: [0, 0, 1], size: a ? a.size * 0.5 : 1 });
+      break;
+    }
+  }
+  editSkin((sk) => { sk.layers.push(layer); });
+  store.set({ selection: { kind: 'layer', id: layer.id }, leftTab: 'layers', tool: kind === 'paint' ? 'paint' : kind === 'decal' ? 'decal' : 'orbit' });
+}
+
+export function addPart(shape: string) {
+  ensureSkin();
+  const p = part(shape);
+  editSkin((sk) => { sk.parts.push(p); });
+  store.set({ selection: { kind: 'part', id: p.id }, leftTab: 'parts', tool: 'orbit' });
+}
+
+export function duplicateLayer(id: string) {
+  let nid = '';
+  editSkin((sk) => {
+    const i = sk.layers.findIndex((l) => l.id === id);
+    if (i < 0) return;
+    const c = JSON.parse(JSON.stringify(sk.layers[i])) as Layer;
+    c.id = nid = uid('l');
+    c.name += ' copy';
+    sk.layers.splice(i + 1, 0, c);
+  });
+  if (nid) store.set({ selection: { kind: 'layer', id: nid } });
+}
+
+export function duplicatePart(id: string) {
+  let nid = '';
+  editSkin((sk) => {
+    const i = sk.parts.findIndex((l) => l.id === id);
+    if (i < 0) return;
+    const c = JSON.parse(JSON.stringify(sk.parts[i])) as Part;
+    c.id = nid = uid('p');
+    c.name += ' copy';
+    c.offset = [c.offset[0] + 0.1, c.offset[1], c.offset[2]];
+    sk.parts.splice(i + 1, 0, c);
+  });
+  if (nid) store.set({ selection: { kind: 'part', id: nid } });
+}
+
+export function copySkinTo(target: FactionKey) {
+  const s = store.get();
+  const src = s.pack[s.faction];
+  if (!src) return;
+  const c = cloneSkin(src);
+  c.faction = target;
+  c.id = uid('s');
+  // decals and paint are placed on this ACU's surface; drop them on another model
+  const dropped = c.layers.filter((l) => l.type === 'decal' || l.type === 'paint').length;
+  c.layers = c.layers.filter((l) => l.type !== 'decal' && l.type !== 'paint');
+  if (src.preset && s.info[target]) {
+    const fresh = PRESET_BY_ID.get(src.preset)?.build(target, s.info[target]!.anchors);
+    if (fresh) c.layers = [...c.layers, ...fresh.layers.filter((l) => l.type === 'decal')];
+  }
+  setSkin(target, c);
+  toast(`Copied to ${FACTIONS[target].name}${dropped ? ` (${dropped} decal/paint layer${dropped > 1 ? 's' : ''} left out: they are placed on this ACU's shape)` : ''}`);
+}
+
+// ---- skin files
+
+export function saveSkinFile(skin: Skin) {
+  const blob = new Blob([JSON.stringify(skin)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${skin.name.replace(/[^\w\- ]+/g, '').trim() || 'skin'}.acuskin`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+export async function loadSkinFile(file: File) {
+  try {
+    const sk = JSON.parse(await file.text()) as Skin;
+    if (sk.format !== 'acuskin') throw new Error('Not an ACU skin file');
+    const s = store.get();
+    if (sk.faction !== s.faction) {
+      toast(`This skin was made for the ${FACTIONS[sk.faction]?.name ?? sk.faction} ACU, switched to it.`);
+      await selectFaction(sk.faction);
+    }
+    setSkin(sk.faction, sk);
+    store.set({ leftTab: 'layers', selection: null });
+  } catch (e) {
+    toast('Could not load skin: ' + (e as Error).message, 'error');
+  }
+}
+
+export async function refreshInstalled() {
+  const dir = store.get().gameDir;
+  if (!dir) return null;
+  try { return await readInstalled(dir); } catch { return null; }
+}
