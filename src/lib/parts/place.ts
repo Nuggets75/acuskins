@@ -12,9 +12,7 @@ export interface Anchor { bone: string; pos: [number, number, number]; size: num
 export type Anchors = Record<Exclude<AnchorId, 'bone'>, Anchor>;
 
 /** Per-faction fine tuning (model units relative to anchor size). */
-const TWEAKS: Partial<Record<string, Partial<Record<AnchorId, { dy?: number; dz?: number; dx?: number; size?: number }>>>> = {
-  seraphim: { headTop: { dy: 0, size: 1 } },
-};
+const TWEAKS: Partial<Record<string, Partial<Record<AnchorId, { dy?: number; dz?: number; dx?: number; size?: number }>>>> = {};
 
 function bonesVerts(mesh: ScmMesh, names: string[]): number[] {
   const ids = new Set(names.map((n) => mesh.bones.findIndex((b) => b.name.toLowerCase() === n.toLowerCase())).filter((i) => i >= 0));
@@ -45,12 +43,19 @@ export function computeAnchors(mesh: ScmMesh, def: FactionDef): Anchors {
   let cx = 0, cz = 0;
   for (const v of top) { cx += mesh.pos[v * 3]; cz += mesh.pos[v * 3 + 2]; }
   cx /= Math.max(1, top.length); cz /= Math.max(1, top.length);
-  const headW = Math.max(tb.mx[0] - tb.mn[0], (tb.mx[2] - tb.mn[2]) * 0.8, height * 0.08);
-  const headTop: Anchor = { bone: headName, pos: [0, hb.mx[1], cz], size: Math.min(headW, height * 0.3) };
+  const headW = Math.max(tb.mx[0] - tb.mn[0], (tb.mx[2] - tb.mn[2]) * 0.8);
+  // narrow visor heads (UEF) and the Seraphim crest would make hats tiny
+  const headSize = Math.min(Math.max(headW, height * 0.115), height * 0.3);
+  const headTop: Anchor = { bone: headName, pos: [0, hb.mx[1], cz], size: headSize };
   void cx;
-  // face: front of the head at 55% height
-  const face: Anchor = { bone: headName, pos: [0, hb.mn[1] + (hb.mx[1] - hb.mn[1]) * 0.55, hb.mx[2]], size: headTop.size };
-  const neck: Anchor = { bone: torsoName, pos: [0, hb.mn[1], (hb.mn[2] + hb.mx[2]) / 2 + (hb.mx[2] - hb.mn[2]) * 0.35], size: headTop.size };
+  const realHead = /^head$/i.test(headName);
+  // face: middle of a real head; for a crest-head the front of its top slice
+  const face: Anchor = realHead
+    ? { bone: headName, pos: [0, hb.mn[1] + (hb.mx[1] - hb.mn[1]) * 0.55, hb.mx[2]], size: headSize }
+    : { bone: headName, pos: [0, hb.mx[1] - height * 0.07, tb.mx[2]], size: headSize };
+  const neck: Anchor = realHead
+    ? { bone: torsoName, pos: [0, hb.mn[1], (hb.mn[2] + hb.mx[2]) / 2 + (hb.mx[2] - hb.mn[2]) * 0.35], size: headSize }
+    : { bone: torsoName, pos: [0, hb.mx[1] - height * 0.13, tb.mx[2]], size: headSize };
 
   const torV = bonesVerts(mesh, [torsoName]);
   const tob = bbox(mesh, torV);
@@ -58,9 +63,17 @@ export function computeAnchors(mesh: ScmMesh, def: FactionDef): Anchors {
   const back: Anchor = { bone: torsoName, pos: [0, tob.mn[1] + (tob.mx[1] - tob.mn[1]) * 0.75, tob.mn[2]], size: Math.min(torsoW * 0.6, height * 0.35) };
   const chest: Anchor = { bone: torsoName, pos: [0, tob.mn[1] + (tob.mx[1] - tob.mn[1]) * 0.6, tob.mx[2]], size: back.size };
 
-  const rootV = bonesVerts(mesh, [rootName]);
-  const rb = bbox(mesh, rootV.length > 10 ? rootV : torV);
-  const pelvisBack: Anchor = { bone: rootV.length > 10 ? rootName : torsoName, pos: [0, (rb.mn[1] + rb.mx[1]) / 2, rb.mn[2]], size: Math.min((rb.mx[0] - rb.mn[0]) * 0.5, height * 0.25) };
+  // pelvis: the root bone, unless it only carries helper geometry (Seraphim)
+  let pelvisName = rootName;
+  let pv = bonesVerts(mesh, [rootName]);
+  let pb = bbox(mesh, pv);
+  if (pv.length < 10 || pb.mx[1] - pb.mn[1] < height * 0.03) {
+    const body = mesh.bones.find((b) => /^(body|pelvis|hips)$/i.test(b.name));
+    pelvisName = body?.name ?? torsoName;
+    pv = bonesVerts(mesh, [pelvisName]);
+    pb = bbox(mesh, pv);
+  }
+  const pelvisBack: Anchor = { bone: pelvisName, pos: [0, (pb.mn[1] + pb.mx[1]) / 2, pb.mn[2]], size: Math.min(Math.max((pb.mx[0] - pb.mn[0]) * 0.5, height * 0.08), height * 0.25) };
 
   const shoulder = (side: 'Left' | 'Right'): Anchor => {
     const bn = mesh.bones.find((b) => b.name === `${side}_Arm_B01`)?.name ?? torsoName;
@@ -122,7 +135,7 @@ export function partLocalMesh(part: Part, meshes: MeshAsset[]): { mesh: PartMesh
   return { mesh: def.build({ ...Object.fromEntries(def.params.map((p) => [p.id, p.value])), ...part.params }) };
 }
 
-export function placePart(part: Part, partIndex: number, anchors: Anchors, meshes: MeshAsset[]): PlacedPart[] {
+export function placePart(part: Part, partIndex: number, anchors: Anchors, meshes: MeshAsset[], globalScale = 1): PlacedPart[] {
   const local = partLocalMesh(part, meshes);
   if (!local) return [];
   const anchorKey = part.anchor === 'bone' ? 'headTop' : part.anchor;
@@ -130,8 +143,9 @@ export function placePart(part: Part, partIndex: number, anchors: Anchors, meshe
   const bone = part.bone || a.bone;
   const s = a.size;
   // model = T(anchor) * S(size) * T(offset) * R * S(scale*stretch)
+  const k = part.scale * globalScale;
   const userLin = mm(eulerXYZ(part.rotation[0], part.rotation[1], part.rotation[2]),
-    scaleM(part.scale * part.stretch[0], part.scale * part.stretch[1], part.scale * part.stretch[2]));
+    scaleM(k * part.stretch[0], k * part.stretch[1], k * part.stretch[2]));
   const lin = mm(scaleM(s, s, s), userLin);
   const t: [number, number, number] = [a.pos[0] + part.offset[0] * s, a.pos[1] + part.offset[1] * s, a.pos[2] + part.offset[2] * s];
   const placed = transform(local.mesh, lin, t);

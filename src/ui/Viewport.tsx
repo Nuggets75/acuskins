@@ -39,6 +39,7 @@ export function Viewport() {
   useEffect(() => {
     const v = new AcuViewer(host.current!);
     viewerRef.current = v;
+    (window as unknown as { __acuViewer: AcuViewer }).__acuViewer = v;
     setReady(true);
     return () => { v.dispose(); viewerRef.current = null; };
   }, []);
@@ -250,7 +251,7 @@ export function Viewport() {
       }
     } else {
       const part = skin.parts.find((x) => x.id === selection.id);
-      if (part && store.get().tool === 'orbit') cleanup = attachGizmo(v, part, info.anchors, gizmoMode, skin.meshes);
+      if (part && store.get().tool === 'orbit') cleanup = attachGizmo(v, part, info.anchors, gizmoMode, skin.meshes, skin.partScale ?? 1);
     }
     return () => { objs.forEach((o) => v.overlay.remove(o)); cleanup(); };
   }, [ready, info, skin, selection, gizmoMode, tool]);
@@ -316,14 +317,15 @@ export function Viewport() {
 }
 
 /** TransformControls on a helper at the part's placement; writes back offset / rotation / scale. */
-function attachGizmo(v: AcuViewer, part: Part, anchors: import('../lib/parts/place').Anchors, mode: 'translate' | 'rotate' | 'scale', meshes: import('../lib/skin').MeshAsset[]) {
+function attachGizmo(v: AcuViewer, part: Part, anchors: import('../lib/parts/place').Anchors, mode: 'translate' | 'rotate' | 'scale', meshes: import('../lib/skin').MeshAsset[], globalScale: number) {
   const a = anchors[part.anchor === 'bone' ? 'headTop' : part.anchor];
   const helper = new THREE.Object3D();
   helper.rotation.order = 'ZYX';
   const s = a.size;
   helper.position.set(a.pos[0] + part.offset[0] * s, a.pos[1] + part.offset[1] * s, a.pos[2] + part.offset[2] * s);
   helper.rotation.set((part.rotation[0] * Math.PI) / 180, (part.rotation[1] * Math.PI) / 180, (part.rotation[2] * Math.PI) / 180);
-  helper.scale.set(part.scale * part.stretch[0] * s, part.scale * part.stretch[1] * s, part.scale * part.stretch[2] * s);
+  const gs = part.scale * globalScale * s;
+  helper.scale.set(gs * part.stretch[0], gs * part.stretch[1], gs * part.stretch[2]);
   v.overlay.add(helper);
   // ghost of the part shown while dragging
   const local = partLocalMesh(part, meshes);
@@ -358,9 +360,11 @@ function attachGizmo(v: AcuViewer, part: Part, anchors: import('../lib/parts/pla
       p.offset = off.map((x) => +x.toFixed(4)) as [number, number, number];
       p.rotation = rot;
       if (mode === 'scale') {
-        const base = p.scale;
-        const sx = helper.scale.x / s / base, sy = helper.scale.y / s / base, sz = helper.scale.z / s / base;
-        p.stretch = [+sx.toFixed(3), +sy.toFixed(3), +sz.toFixed(3)];
+        // uniform drag (centre handle) changes size, axis handles stretch
+        const sx = helper.scale.x / gs, sy = helper.scale.y / gs, sz = helper.scale.z / gs;
+        const uniform = Math.abs(sx - sy) < 1e-3 && Math.abs(sy - sz) < 1e-3;
+        if (uniform) p.scale = +(part.scale * sx).toFixed(3);
+        else p.stretch = [+sx.toFixed(3), +sy.toFixed(3), +sz.toFixed(3)];
       }
     }, key);
   });

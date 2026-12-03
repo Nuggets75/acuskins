@@ -241,7 +241,7 @@ export function makeEnvMap(): THREE.CubeTexture {
   const dirs = [
     [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
   ];
-  const sky = [0.62, 0.68, 0.74], horizon = [0.55, 0.55, 0.52], ground = [0.16, 0.17, 0.12];
+  const sky = [0.66, 0.72, 0.8], horizon = [0.62, 0.62, 0.58], ground = [0.34, 0.33, 0.28];
   for (let f = 0; f < 6; f++) {
     const c = document.createElement('canvas');
     c.width = c.height = size;

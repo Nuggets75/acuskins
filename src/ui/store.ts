@@ -44,6 +44,8 @@ export interface State {
   exportOpen: boolean;
   gameDir: FileSystemDirectoryHandle | null;
   sourceName: string;
+  /** skins the user saved as their own presets */
+  userPresets: Skin[];
 }
 
 const initial: State = {
@@ -53,7 +55,7 @@ const initial: State = {
   upgrades: { uef: {}, aeon: {}, cybran: {}, seraphim: {} }, lod: 0, walk: false, viewMode: 0,
   tool: 'orbit',
   brush: { color: '#ff3d8b', finish: 'satin', glow: 0.5, radius: 0.025, hardness: 0.6, opacity: 1, mirror: true, erase: false },
-  baking: false, lastBake: null, toast: null, exportOpen: false, gameDir: null, sourceName: '',
+  baking: false, lastBake: null, toast: null, exportOpen: false, gameDir: null, sourceName: '', userPresets: [],
 };
 
 let state = initial;

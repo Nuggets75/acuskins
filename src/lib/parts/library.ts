@@ -47,10 +47,10 @@ export const PARTS: PartDef[] = [
   {
     id: 'bunnyEars', name: 'Bunny ears', category: 'Ears & horns', anchor: 'headTop',
     slots: [{ name: 'Fur', slot: S('#f4f1ee', 'matte') }, { name: 'Inside', slot: S('#f29bb7', 'matte') }],
-    params: [P('height', 'Height', 0.6, 2.2, 1.35), P('spread', 'Spread', 0, 0.6, 0.26), P('tilt', 'Tilt', -30, 40, 14, 1), P('flop', 'Floppy tip', 0, 1, 0.25)],
+    params: [P('height', 'Height', 0.6, 2.4, 1.6), P('width', 'Width', 0.6, 1.8, 1.25), P('spread', 'Spread', 0, 0.6, 0.28), P('tilt', 'Tilt', -30, 40, 14, 1), P('flop', 'Floppy tip', 0, 1, 0.25)],
     build: (p) => {
       const one = (side: number) => {
-        let e = ear(p.height, 0.2, 0, 1, 0.2);
+        let e = ear(p.height, 0.2 * (p.width ?? 1), 0, 1, 0.2);
         // bend the upper part backwards for a floppy look
         if (p.flop > 0) {
           for (let k = 0; k < e.pos.length; k += 3) {
@@ -211,10 +211,10 @@ export const PARTS: PartDef[] = [
     slots: [{ name: 'Hat', slot: S('#1c1c1c', 'matte') }, { name: 'Trim', slot: S('#d4a72c', 'metal') }, { name: 'Skull', slot: S('#f2f2f2', 'satin') }],
     params: [P('size', 'Size', 0.6, 1.6, 1.05)],
     build: (p) => {
-      const dome = lathe(Array.from({ length: 8 }, (_, i) => { const t = (i / 7) * Math.PI / 2; return [Math.max(0.003, Math.cos(t) * 0.42), Math.sin(t) * 0.38 + 0.02] as [number, number]; }), 30, 0);
-      const brim = hatBrim(0.38, 0.78, 0.02, 0.04, 0, 0.24, 3, 0.18);
-      const trim = hatBrim(0.76, 0.8, 0.27, 0.02, 1, 0.0, 3, 0.18);
-      const skull = merge(move(scl(sphere(0.075, 12, 8, 2), 1, 0.9, 0.5), 0, 0.26, 0.45), move(box(0.1, 0.05, 0.03, 2), 0, 0.19, 0.46));
+      const dome = lathe(Array.from({ length: 8 }, (_, i) => { const t = (i / 7) * Math.PI / 2; return [Math.max(0.003, Math.cos(t) * 0.42), Math.sin(t) * 0.48 - 0.04] as [number, number]; }), 30, 0, { capBottom: true });
+      const brim = hatBrim(0.36, 0.74, -0.02, 0.04, 0, 0.17, 3, 0.18);
+      const trim = hatBrim(0.72, 0.76, 0.15, 0.02, 1, 0.0, 3, 0.18);
+      const skull = merge(move(scl(sphere(0.075, 12, 8, 2), 1, 0.9, 0.5), 0, 0.2, 0.43), move(box(0.1, 0.05, 0.03, 2), 0, 0.13, 0.44));
       return scl(merge(dome, brim, trim, skull), p.size, p.size, p.size);
     },
   },

@@ -26,6 +26,24 @@ async def main():
                 await asyncio.sleep(1.2)
             elif s.startswith('shot:'):
                 await pg.screenshot(path=OUT + s[5:] + '.png')
+            elif s.startswith('cam:'):
+                # cam:azimuthDeg,elevDeg,distanceFactor,targetHeightFactor
+                az, el, df, th = map(float, s[4:].split(','))
+                await pg.evaluate(f'''(() => {{ const v = window.__acuViewer; const h = v.controls.target.y / 0.55;
+                  const t = v.controls.target; t.y = h * {th}; const d = h * {df};
+                  const a = {az} * Math.PI/180, e = {el} * Math.PI/180;
+                  v.camera.position.set(t.x + Math.sin(a)*Math.cos(e)*d, t.y + Math.sin(e)*d, t.z + Math.cos(a)*Math.cos(e)*d); v.controls.update(); }})()''')
+                await asyncio.sleep(0.5)
+            elif s.startswith('select:'):
+                sel, val = s[7:].rsplit('=', 1)
+                await pg.select_option(sel, val)
+            elif s.startswith('download:'):
+                sel, path = s[9:].rsplit('=', 1)
+                async with pg.expect_download(timeout=300000) as dl:
+                    await pg.click(sel)
+                d = await dl.value
+                await d.save_as(path)
+                import os; print('downloaded', path, os.path.getsize(path))
             elif s.startswith('eval:'):
                 print(await pg.evaluate(s[5:]))
             elif s.startswith('drag:'):

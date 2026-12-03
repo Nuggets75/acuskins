@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { PRESETS } from '../lib/presets';
 import { PART_BY_ID } from '../lib/parts/library';
 import { useStore } from './store';
-import { applyPreset, startEmpty, resetToStock } from './actions';
+import { applyPreset, startEmpty, resetToStock, applyUserPreset, deleteUserPreset } from './actions';
+import { Icon } from './icons';
 import { FACTIONS } from '../lib/acu';
 
 export function PresetsPanel() {
   const faction = useStore((s) => s.faction);
   const skin = useStore((s) => s.pack[s.faction]);
   const info = useStore((s) => s.info[s.faction]);
+  const userPresets = useStore((s) => s.userPresets);
   const [tag, setTag] = useState<string>('all');
   const tags = ['all', ...Array.from(new Set(PRESETS.flatMap((p) => p.tags)))];
   const shown = PRESETS.filter((p) => tag === 'all' || p.tags.includes(tag));
@@ -24,6 +26,30 @@ export function PresetsPanel() {
           {tags.map((t) => <button key={t} className={'chip' + (t === tag ? ' on' : '')} onClick={() => setTag(t)}>{t}</button>)}
         </div>
       </div>
+      {userPresets.length > 0 && (
+        <>
+          <h4 className="group-title">My presets</h4>
+          <div className="preset-grid">
+            {userPresets.map((p) => {
+              const sw = p.layers.flatMap((l) => (l.type === 'fill' ? [l.color] : l.type === 'pattern' ? l.colors.slice(0, 2) : [])).slice(0, 3);
+              return (
+                <div key={p.id} className="preset-card">
+                  <button className="preset-main" onClick={() => applyUserPreset(p.id)}>
+                    <div className="swatch-strip">{(sw.length ? sw : ['#444']).map((c, i) => <span key={i} style={{ background: c }} />)}</div>
+                    <div className="preset-name">{p.name}</div>
+                    <div className="preset-parts">{FACTIONS[p.faction].name} · {p.parts.map((x) => x.name).join(' · ') || 'paint only'}</div>
+                  </button>
+                  <div className="row">
+                    <button className="preset-all" style={{ flex: 1 }} onClick={() => applyUserPreset(p.id, true)}>All ACUs</button>
+                    <button className="preset-all" title="Delete" onClick={() => deleteUserPreset(p.id)}><Icon.trash size={12} /></button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <h4 className="group-title">Built-in</h4>
+        </>
+      )}
       <div className="preset-grid">
         {shown.map((p) => {
           const parts = info ? p.build(faction, info.anchors).parts.map((x) => PART_BY_ID.get(x.shape)?.name ?? x.name) : [];

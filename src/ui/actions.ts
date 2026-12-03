@@ -33,7 +33,8 @@ async function afterOpen(file: Blob, name: string) {
     const saved = await kvGet<Pack>('pack');
     const pack: Pack = { uef: null, aeon: null, cybran: null, seraphim: null };
     if (saved) for (const f of FACTION_KEYS) if (saved[f]?.format === 'acuskin') pack[f] = saved[f];
-    store.set({ available, pack, phase: 'editor', sourceName: name, past: [], future: [] });
+    const userPresets = (await kvGet<Skin[]>('userPresets')) ?? [];
+    store.set({ available, pack, phase: 'editor', sourceName: name, past: [], future: [], userPresets });
     await selectFaction(available[0]);
   } catch (e) {
     store.set({ phase: 'load', error: (e as Error).message });
@@ -72,6 +73,7 @@ export async function lastFolderName(): Promise<string | null> {
 }
 
 export async function selectFaction(f: FactionKey) {
+  if (store.get().faction === f && store.get().lastBake?.faction === f) return;
   store.set({ faction: f, selection: null, lastBake: null, tool: 'orbit' });
   const s = store.get();
   if (!s.info[f]) {
@@ -228,4 +230,46 @@ export async function refreshInstalled() {
   const dir = store.get().gameDir;
   if (!dir) return null;
   try { return await readInstalled(dir); } catch { return null; }
+}
+
+// ---- user presets
+
+export async function saveAsPreset(skin: Skin) {
+  const name = window.prompt('Name for your preset', skin.name);
+  if (!name) return;
+  const p = cloneSkin(skin);
+  p.id = uid('u');
+  p.name = name;
+  const list = [p, ...store.get().userPresets.filter((x) => x.name !== name)];
+  store.set({ userPresets: list });
+  await kvSet('userPresets', list);
+  toast(`Saved "${name}" to My presets`);
+}
+
+export async function deleteUserPreset(id: string) {
+  const list = store.get().userPresets.filter((x) => x.id !== id);
+  store.set({ userPresets: list });
+  await kvSet('userPresets', list);
+}
+
+/** Puts a saved preset on the current ACU (or all). Decals and paint only carry over to the ACU they were made on. */
+export function applyUserPreset(id: string, allFactions = false) {
+  const s = store.get();
+  const src = s.userPresets.find((x) => x.id === id);
+  if (!src) return;
+  const targets = allFactions ? s.available : [s.faction];
+  const pack = { ...s.pack };
+  let dropped = 0;
+  for (const f of targets) {
+    const c = cloneSkin(src);
+    c.id = uid('s');
+    c.faction = f;
+    if (f !== src.faction) {
+      dropped += c.layers.filter((l) => l.type === 'decal' || l.type === 'paint').length;
+      c.layers = c.layers.filter((l) => l.type !== 'decal' && l.type !== 'paint');
+    }
+    pack[f] = c;
+  }
+  store.set({ pack, past: [...s.past.slice(-80), s.pack], future: [], selection: null, leftTab: 'layers' });
+  toast(`${src.name} applied${dropped ? '. Decals and paint stay on the ACU they were made on.' : ''}`);
 }

@@ -7,7 +7,7 @@ import { BONE_GROUPS, FACTIONS, FACTION_KEYS, hideableBones } from '../lib/acu';
 import { PART_BY_ID } from '../lib/parts/library';
 import { STICKERS, stickerDataUrl } from '../lib/stickers';
 import { SHADING } from '../lib/shading';
-import { copySkinTo } from './actions';
+import { copySkinTo, saveAsPreset } from './actions';
 
 const finishOptions = FINISHES.map((f) => ({ id: f.id, name: f.name }));
 
@@ -39,7 +39,9 @@ function SkinProps({ skin }: { skin: Skin | null }) {
         {skin ? (
           <>
             <TextInput label="Name" value={skin.name} onChange={(v) => editSkin((s) => { s.name = v; }, 'name')} />
+            {skin.parts.length > 0 && <Slider label="All parts size" value={skin.partScale ?? 1} min={0.3} max={3} format={pct} onChange={(v) => editSkin((s) => { s.partScale = v; }, 'pscale')} />}
             <p className="muted small">{skin.layers.length} layers · {skin.parts.length} parts{bake ? ` · ${bake.mesh.vertexCount - bake.mesh.stockVertexCount} added vertices` : ''}</p>
+            <button onClick={() => saveAsPreset(skin)}><Icon.sparkle /> Save as my preset</button>
           </>
         ) : <p className="muted">No skin on the {FACTIONS[faction].name} ACU yet. Pick a preset on the left, or add layers and parts.</p>}
       </Section>
@@ -293,8 +295,9 @@ function PartProps({ part }: { part: Part }) {
     <>
       <Section title="Part">
         <TextInput label="Name" value={part.name} onChange={(v) => P((p) => { p.name = v; }, 'name')} />
+        <Slider label="Size" value={part.scale} min={0.1} max={5} format={pct} onChange={(v) => P((p) => { p.scale = v; }, 'scale')} />
         {warnings.map((w) => <div key={w} className="warning"><Icon.warn /> {w}</div>)}
-        {def?.params.map((pd) => (
+        {def?.params.filter((pd) => pd.id !== 'size').map((pd) => (
           <Slider key={pd.id} label={pd.name} value={part.params[pd.id] ?? pd.value} min={pd.min} max={pd.max} step={pd.step} onChange={(v) => P((p) => { p.params[pd.id] = v; }, 'pp' + pd.id)} />
         ))}
         {part.shape === 'mesh' && <Toggle label="Use the model's own texture" value={part.useTexture} onChange={(v) => P((p) => { p.useTexture = v; })} />}
@@ -316,7 +319,6 @@ function PartProps({ part }: { part: Part }) {
         <Select label="Follows bone" value={part.bone ?? ''} options={[{ id: '', name: 'Automatic' }, ...weightedBones]} onChange={(v) => P((p) => { p.bone = v || undefined; })} />
         <Vec3Input label="Offset" value={part.offset} onChange={(v) => P((p) => { p.offset = v; }, 'off')} />
         <Vec3Input label="Rotation°" value={part.rotation} step={1} onChange={(v) => P((p) => { p.rotation = v; }, 'rot')} />
-        <Slider label="Scale" value={part.scale} min={0.1} max={4} onChange={(v) => P((p) => { p.scale = v; }, 'scale')} />
         <Vec3Input label="Stretch" value={part.stretch} onChange={(v) => P((p) => { p.stretch = v.map((x) => Math.max(0.05, x)) as [number, number, number]; }, 'str')} />
         <Toggle label="Mirror copy on the other side" value={part.mirror} onChange={(v) => P((p) => { p.mirror = v; })} />
       </Section>

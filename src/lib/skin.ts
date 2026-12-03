@@ -186,6 +186,8 @@ export interface Skin {
   name: string;
   faction: FactionKey;
   preset?: string;
+  /** multiplies the size of every part (default 1) */
+  partScale?: number;
   layers: Layer[];
   parts: Part[];
   images: ImageAsset[];

@@ -230,7 +230,7 @@ export function prepareBake(base: LodBase, skin: Skin, opts: BakeOptions): Prepa
   const mesh = base.src.mesh;
   // ---- parts geometry
   const placed: PlacedPart[] = [];
-  skin.parts.forEach((p, i) => { if (p.visible) placed.push(...placePart(p, i, opts.anchors, skin.meshes)); });
+  skin.parts.forEach((p, i) => { if (p.visible) placed.push(...placePart(p, i, opts.anchors, skin.meshes, skin.partScale ?? 1)); });
   const partBones: (string | null)[] = skin.parts.map(() => null);
   const unwrapped = placed.map((p) => ({ p, u: boxUnwrap(p), bone: resolveBone(base, opts.lod0Mesh, p.bone) }));
   const live = unwrapped.filter((x) => x.bone >= 0);

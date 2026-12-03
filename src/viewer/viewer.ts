@@ -408,6 +408,12 @@ export class AcuViewer {
       this.updateBones();
     }
     this.controls.update();
+    // studio lighting: the sun sits above-left behind the camera, so the side
+    // you look at is always lit
+    const sun = this.material.uniforms.sunDirection.value as THREE.Vector3;
+    sun.set(-0.45, 0.65, 0.62).normalize().applyQuaternion(this.camera.quaternion);
+    sun.y = Math.max(sun.y, 0.35);
+    sun.normalize();
     this.onFrame?.();
     this.render();
   }

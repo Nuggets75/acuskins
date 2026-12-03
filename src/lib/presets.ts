@@ -48,14 +48,14 @@ export const PRESETS: Preset[] = [
   }),
   mk('royal', 'Royal Gold', ['fancy'], ['#d4af37', '#5b1a7a'], (s) => {
     s.layers.push(fill('Gold plating', '#e3b448', 'chrome', { detail: 0.65 }));
-    s.layers.push(fill('Velvet', '#4a1466', 'satin', { m: { material: 'dark' }, detail: 0.5 }));
+    s.layers.push(fill('Royal purple', '#5b1a7a', 'satin', { groups: ['weapons', 'feet'], detail: 0.55 }));
     s.parts.push(part('crown'));
     s.parts.push(part('cape', { slots: [{ color: '#5b1a7a', finish: 'satin', glow: 0 }, { color: '#e3b448', finish: 'metal', glow: 0 }] }));
   }),
   mk('santa', 'Santa Claus', ['holiday', 'costume'], ['#c8102e', '#f5f5f5'], (s) => {
     s.layers.push(fill('Red suit', '#c1121f', 'matte', { detail: 0.6 }));
-    s.layers.push(fill('White fur trim', '#f2f2f2', 'matte', { m: { material: 'dark' }, detail: 0.3 }));
     s.layers.push(fill('Black boots', '#151515', 'satin', { groups: ['feet'], detail: 0.5 }));
+    s.layers.push(pattern('Snow', 'dots', ['#ffffff', '#ffffff'], 'matte', { transparent: [0], scale: 2.4, balance: 0.12, seed: 7, opacity: 0.9 }));
     s.parts.push(part('santaHat'));
     s.parts.push(part('bowTie', { slots: [{ color: '#151515', finish: 'satin', glow: 0 }] }));
   }),
@@ -73,7 +73,8 @@ export const PRESETS: Preset[] = [
   }),
   mk('viking', 'Viking Raider', ['costume'], ['#8c949c', '#6b4a2b'], (s) => {
     s.layers.push(fill('Steel', '#a4adb6', 'metal', { detail: 0.7 }));
-    s.layers.push(fill('Leather', '#6b4a2b', 'matte', { m: { material: 'dark' }, detail: 0.5 }));
+    s.layers.push(fill('Leather', '#6b4a2b', 'matte', { groups: ['feet', 'weapons'], detail: 0.5 }));
+    s.layers.push(pattern('Fur', 'noise', ['#ffffff', '#5a3d22'], 'matte', { groups: ['legs'], transparent: [0], balance: 0.7, scale: 1.5 }));
     s.parts.push(part('vikingHelmet'));
   }),
   mk('party', 'Party Animal', ['fun'], ['#2ec4f1', '#ff3d8b', '#ffd23f'], (s) => {
@@ -85,7 +86,7 @@ export const PRESETS: Preset[] = [
   }),
   mk('halloween', 'Pumpkin King', ['holiday'], ['#ff7518', '#1a1a1a'], (s, _f, a) => {
     s.layers.push(fill('Pumpkin', '#ff7518', 'satin', { detail: 0.6 }));
-    s.layers.push(fill('Night', '#16121c', 'matte', { m: { material: 'dark' }, detail: 0.4 }));
+    s.layers.push(fill('Night', '#16121c', 'matte', { groups: ['feet', 'weapons'], detail: 0.4 }));
     s.layers.push(decal('Face', sticker(s, 'pumpkinface'), chestDecal(a, 0.6), { finish: 'glow', glow: 0.6 }));
     s.parts.push(part('witchHat'));
   }),
@@ -131,13 +132,14 @@ export const PRESETS: Preset[] = [
   }),
   mk('angel', 'Guardian Angel', ['costume'], ['#fbfbfb', '#e8c25a'], (s) => {
     s.layers.push(fill('White', '#f7f7f7', 'satin', { detail: 0.55 }));
-    s.layers.push(fill('Gold trim', '#e8c25a', 'chrome', { m: { material: 'dark' }, detail: 0.4 }));
+    s.layers.push(fill('Gold trim', '#e8c25a', 'chrome', { groups: ['weapons', 'feet'], detail: 0.5 }));
     s.parts.push(part('halo'));
     s.parts.push(part('angelWings'));
   }),
   mk('gentleman', 'The Gentleman', ['fancy'], ['#1f2a44', '#16161a'], (s) => {
     s.layers.push(fill('Navy suit', '#1f2a44', 'satin', { detail: 0.6 }));
-    s.layers.push(fill('Pinstripe', '#c8cbd2', 'satin', { m: { material: 'dark' }, detail: 0.3, opacity: 0.4 }));
+    s.layers.push(pattern('Pinstripe', 'stripes', ['#ffffff', '#c8cbd2'], 'satin', { transparent: [0], angle: 90, scale: 3, balance: 0.9, opacity: 0.7 }));
+    s.layers.push(fill('Polished shoes', '#0d0d0d', 'chrome', { groups: ['feet'], detail: 0.5 }));
     s.parts.push(part('topHat'));
     s.parts.push(part('bowTie'));
   }),

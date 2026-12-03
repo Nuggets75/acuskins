@@ -221,3 +221,4 @@ input[type=color] { width: 36px; height: 28px; padding: 2px; cursor: pointer; }
   .editor { grid-template-columns: 280px 1fr 300px; }
   .faction-tab { min-width: 90px; }
 }
+.group-title { margin: 14px 2px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }

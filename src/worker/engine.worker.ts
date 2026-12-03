@@ -55,9 +55,10 @@ function meshPayload(r: BakeResult, stock: number): MeshPayload {
   const m = r.mesh;
   const bone = new Float32Array(m.vertexCount);
   for (let v = 0; v < m.vertexCount; v++) bone[v] = m.boneIdx[v * 4];
+  // copies: the originals stay cached here, the copies are transferred
   return {
-    bones: m.bones, pos: m.pos, normal: m.normal, tangent: m.tangent, binormal: m.binormal,
-    uv: m.uv0, bone, indices: Uint32Array.from(m.indices), vertexCount: m.vertexCount, stockVertexCount: stock,
+    bones: m.bones, pos: m.pos.slice(), normal: m.normal.slice(), tangent: m.tangent.slice(), binormal: m.binormal.slice(),
+    uv: m.uv0.slice(), bone, indices: Uint32Array.from(m.indices), vertexCount: m.vertexCount, stockVertexCount: stock,
   };
 }
 
