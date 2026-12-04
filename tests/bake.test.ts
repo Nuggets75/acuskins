@@ -1,4 +1,4 @@
-import { openAsBlob, writeFileSync, mkdirSync } from 'node:fs';
+import { openAsBlob, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { ZipReader, concatBytes } from '../src/lib/zip';
 import { loadAcu, FACTION_KEYS, FactionKey } from '../src/lib/acu';
@@ -8,6 +8,8 @@ import { PRESETS, PRESET_BY_ID } from '../src/lib/presets';
 import { buildArchive, lodFiles } from '../src/lib/pack';
 import { readScm } from '../src/lib/scm';
 import type { RGBAImage } from '../src/lib/dds';
+import { FAF_FILES, applyFafFiles, fafLock } from '../src/lib/faf';
+import { fill } from '../src/lib/factory';
 
 const OUT = new URL('./out/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
@@ -77,6 +79,68 @@ export async function bakeTests(check: (name: string, ok: boolean, info?: string
       }
     }
   }
+  // ---- FAF ships its own copies of a few ACU files (faf.ts)
+  const fafDir = new URL('./fixtures/faf/', import.meta.url).pathname;
+  const faf = new Map<string, Uint8Array>();
+  for (const x of FAF_FILES) { const p = fafDir + x.path.split('/').pop(); if (existsSync(p)) faf.set(x.path.toLowerCase(), new Uint8Array(readFileSync(p))); }
+  check('faf fixtures', faf.size === FAF_FILES.length, `${faf.size} of ${FAF_FILES.length}`);
+  {
+    // Cybran close-up: stock UVs so FAF's SpecTeam lines up, spec untouched, parts away from team colour
+    const a = await loadAcu(zip, 'cybran');
+    applyFafFiles(a, 'cybran', faf);
+    const anchors = computeAnchors(a.lods[0].mesh, a.def);
+    const b = buildLodBase(a.def, a.lods[0], 0, fafLock('cybran', 0));
+    const skin = PRESET_BY_ID.get('bunny')!.build('cybran', anchors);
+    skin.layers.push(fill('Chrome', '#ff2020', 'chrome'), fill('Team', '#ffffff', 'team'));
+    const r = bake(b, skin, { images: new Map(), anchors, lod0Mesh: a.lods[0].mesh });
+    const m = a.lods[0].mesh;
+    let uvSame = true;
+    for (let i = 0; i < m.vertexCount * 2; i++) if (Math.abs(r.mesh.uv0[i] - m.uv0[i]) > 1e-6) { uvSame = false; break; }
+    check('cybran lod0 keeps stock UVs', uvSame && b.W2 === b.W, `${b.W2}x${b.H2}`);
+    check('cybran lod0 parts still added', r.mesh.vertexCount > m.vertexCount, `+${r.mesh.vertexCount - m.vertexCount}`);
+    let specSame = true;
+    for (let k = 0; k < b.acu.count && specSame; k++) { const i = b.acu.tex[k] * 4; for (let c = 0; c < 4; c++) if (r.spec.data[i + c] !== a.lods[0].spec.data[i + c]) specSame = false; }
+    check('cybran lod0 finishes keep FAF spec', specSame);
+    let tcHits = 0;
+    const sp = a.lods[0].spec;
+    for (let v = m.vertexCount; v < r.mesh.vertexCount; v++) {
+      const x = Math.floor(r.mesh.uv0[v * 2] * sp.width), y = Math.floor(r.mesh.uv0[v * 2 + 1] * sp.height);
+      if (sp.data[(y * sp.width + x) * 4 + 3] > 24) tcHits++;
+    }
+    check('cybran part tiles avoid team colour', tcHits === 0, `${tcHits} part vertices on team colour`);
+    const names = lodFiles(b, r).map((f) => f.name.toLowerCase());
+    check('cybran lod0 export has no spec', !names.some((n) => n.endsWith('url0001_specteam.dds')) && names.some((n) => n.endsWith('url0001_lod0.scm')), names.join(', '));
+    const covered = new Set(Array.from(b.acu.tex)).size;
+    check('cybran shared texels have both owners', b.acu.count > covered, `${b.acu.count} entries over ${covered} texels`);
+  }
+  {
+    // Seraphim: FAF's mesh is what the game shows; textures only, no parts, no mesh exported
+    const a = await loadAcu(zip, 'seraphim');
+    applyFafFiles(a, 'seraphim', faf);
+    check('seraphim uses FAF mesh', a.lods[0].mesh.vertexCount === 10090 && a.lods[0].mesh.bones.some((x) => x.name === 'Left_Upgrade_Amplifier'), `${a.lods[0].mesh.vertexCount} verts`);
+    const anchors = computeAnchors(a.lods[0].mesh, a.def);
+    const b = buildLodBase(a.def, a.lods[0], 0, fafLock('seraphim', 0));
+    const skin = PRESET_BY_ID.get('bunny')!.build('seraphim', anchors);
+    const r = bake(b, skin, { images: new Map(), anchors, lod0Mesh: a.lods[0].mesh });
+    check('seraphim adds no geometry', r.mesh.vertexCount === a.lods[0].mesh.vertexCount && r.albedo.width === a.lods[0].albedo.width);
+    const names = lodFiles(b, r).map((f) => f.name.toLowerCase());
+    check('seraphim export is textures only', !names.some((n) => n.endsWith('.scm')) && names.some((n) => n.endsWith('xsl0001_albedo.dds')) && names.some((n) => n.endsWith('xsl0001_specteam.dds')), names.join(', '));
+    writePng(`${OUT}seraphim_faf_albedo.png`, r.albedo, 2);
+  }
+  {
+    // Aeon: close-up unchanged, far model keeps FAF's SpecTeam
+    const a = await loadAcu(zip, 'aeon');
+    applyFafFiles(a, 'aeon', faf);
+    const b0 = buildLodBase(a.def, a.lods[0], 0, fafLock('aeon', 0));
+    const b1 = buildLodBase(a.def, a.lods[1], 1, fafLock('aeon', 1));
+    const anchors = computeAnchors(a.lods[0].mesh, a.def);
+    const skin = PRESET_BY_ID.get('royal')!.build('aeon', anchors);
+    const r1 = bake(b1, skin, { images: new Map(), anchors, lod0Mesh: a.lods[0].mesh });
+    const names = lodFiles(b1, r1).map((f) => f.name.toLowerCase());
+    check('aeon lod0 unique layout, lod1 stock layout', b0.W2 === b0.W * 2 && b1.W2 === b1.W, `${b0.W2} / ${b1.W2}`);
+    check('aeon lod1 export has no spec', !names.some((n) => n.endsWith('ual0001_lod1_specteam.dds')), names.join(', '));
+  }
+
   const scd = concatBytes(buildArchive(files, { app: 'acuskins', version: 1, created: new Date().toISOString(), factions: {} }));
   writeFileSync(OUT + 'skins_bunny.scd', scd);
   check('archive', scd.length > 1e6, `${(scd.length / 1e6).toFixed(1)} MB`);

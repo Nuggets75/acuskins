@@ -4,6 +4,7 @@ import { addLayer, duplicateLayer, startEmpty } from './actions';
 import { Icon } from './icons';
 import type { Layer } from '../lib/skin';
 import { hexToRgb } from '../lib/skin';
+import { FafNotice } from './FafNotice';
 
 const TYPE_NAME: Record<Layer['type'], string> = { fill: 'Colour', pattern: 'Pattern', decal: 'Decal', paint: 'Paint' };
 
@@ -37,6 +38,7 @@ export function LayersPanel() {
   });
   return (
     <div className="layers">
+      <FafNotice />
       <div className="add-grid"><AddButtons /></div>
       <p className="muted small">Top layers paint over lower ones. Click a layer to edit it.</p>
       <ul className="item-list">

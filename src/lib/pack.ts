@@ -19,10 +19,11 @@ export interface PackManifest {
 export function lodFiles(base: LodBase, res: BakeResult): ZipInput[] {
   const src = base.src;
   const enc = (img: RGBAImage, f: 'DXT1' | 'DXT5') => encodeDDS(mipChain(img), f);
+  // files FAF ships itself would never be loaded from skins.scd, so they are left out
   const files: ZipInput[] = [
-    { name: src.scmName, data: writeScm(res.mesh) },
+    ...(base.lock.mesh ? [] : [{ name: src.scmName, data: writeScm(res.mesh) }]),
     { name: src.albedoName, data: enc(res.albedo, src.formats.albedo === 'DXT1' && !base.shading.tcInAlbedoAlpha ? 'DXT1' : 'DXT5') },
-    { name: src.specName, data: enc(res.spec, 'DXT5') },
+    ...(base.lock.spec ? [] : [{ name: src.specName, data: enc(res.spec, 'DXT5') }]),
     { name: src.normalsName, data: enc(res.normals, 'DXT5') },
   ];
   for (const e of res.extra) files.push({ name: e.name, data: enc(e.image, e.format) });

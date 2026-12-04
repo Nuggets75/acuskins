@@ -4,6 +4,7 @@ import { store, toast, setSkin, editSkin, type Pack } from './store';
 import { kvGet, kvSet, kvDel } from './persist';
 import { readInstalled, hasPermission } from './install';
 import { FACTION_KEYS, FACTIONS, CACHE_VERSION, type FactionKey } from '../lib/acu';
+import { FAF_FILES, FAF_RAW } from '../lib/faf';
 import { PRESET_BY_ID } from '../lib/presets';
 import { emptySkin, uid, cloneSkin, type Skin, type Layer, type Part } from '../lib/skin';
 import { fill, pattern, decal, paint, part } from '../lib/factory';
@@ -28,10 +29,34 @@ store.subscribe(() => {
 
 interface GameCache { version: number; blob: Blob; source: string }
 
+interface FafCache { paths: string; fetched: number; files: Record<string, Uint8Array> }
+const FAF_MAX_AGE = 7 * 24 * 3600 * 1000;
+
+/** FAF's own copies of a few ACU files (faf.ts), from FAF's GitHub, kept for a week.
+ *  Without them the preview falls back to the stock files; the export is right either way. */
+async function fafFiles(): Promise<Record<string, Uint8Array>> {
+  const paths = FAF_FILES.map((f) => f.path).join('|');
+  const cached = await kvGet<FafCache>('fafFiles');
+  const have = cached && cached.paths === paths ? cached.files : {};
+  if (cached && cached.paths === paths && Date.now() - cached.fetched < FAF_MAX_AGE) return have;
+  const got: Record<string, Uint8Array> = { ...have };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    await Promise.all(FAF_FILES.map(async (f) => {
+      const r = await fetch(FAF_RAW + f.path, { signal: ctl.signal });
+      if (r.ok) got[f.path] = new Uint8Array(await r.arrayBuffer());
+    }));
+    await kvSet('fafFiles', { paths, fetched: Date.now(), files: got } satisfies FafCache);
+  } catch { /* offline or GitHub unreachable: keep what we have */ }
+  clearTimeout(timer);
+  return got;
+}
+
 async function afterOpen(file: Blob, name: string, fromCache = false) {
   store.set({ phase: 'opening', error: null });
   try {
-    const { factions: available, cache } = await engine.open(file);
+    const { factions: available, cache } = await engine.open(file, await fafFiles());
     if (cache) await kvSet('gameCache', { version: CACHE_VERSION, blob: cache, source: name } satisfies GameCache);
     const saved = await kvGet<Pack>('pack');
     const pack: Pack = { uef: null, aeon: null, cybran: null, seraphim: null };

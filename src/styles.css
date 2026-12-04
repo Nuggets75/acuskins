@@ -248,3 +248,4 @@ kbd { display: inline-block; min-width: 1.4em; padding: 0 5px; border: 1px solid
 .sc-key { white-space: nowrap; padding-right: 14px !important; color: #f0f3f7 !important; font-weight: 600; width: 1%; }
 .sc-key.sub { padding-left: 14px !important; font-weight: 500; color: #c9d0da !important; }
 .viewport .brush-bar ~ .modal-head { bottom: 118px; }
+.faf-note { margin: 0 0 12px; }

@@ -22,6 +22,13 @@ directly is offered for Steam libraries elsewhere.
   first file found wins. The stock `skins.scd` (271 bytes, only an empty
   `skins/` folder) is mounted before `units.scd`, so files inside a replaced
   `skins.scd` override the stock ACU files.
+- FAF mounts its own `units.nx2` before all of those, so the few ACU files FAF
+  ships itself cannot be replaced (`src/lib/faf.ts`): the Seraphim mesh, the
+  Cybran SpecTeam and the Aeon far-model SpecTeam. Where that applies the
+  skin keeps the stock UV layout so FAF's file lines up, leaves those files
+  out of `skins.scd`, and the editor says what is limited (no parts on
+  Seraphim; finishes and team colour areas fixed on the Cybran close-up). The
+  page downloads FAF's copies from FAF's GitHub for an exact preview.
 - Only textures and added geometry change. The skeleton (bones, rest pose,
   weighted bone count) and every stock vertex stay byte-identical, so the
   simulation is unaffected and nothing desyncs. Hitboxes come from the unit

@@ -109,7 +109,8 @@ export const FACTIONS: Record<FactionKey, FactionDef> = {
   seraphim: {
     key: 'seraphim', id: 'XSL0001', name: 'Seraphim', shader: 'seraphim', uniformScale: 0.05,
     walk: 'xsl0001_awalk.sca', walkRate: 1.1,
-    defaultHidden: ['Back_Upgrade', 'Right_Upgrade', 'Left_Upgrade'],
+    // Left_Upgrade_Amplifier only exists in FAF's own Seraphim mesh (see faf.ts)
+    defaultHidden: ['Back_Upgrade', 'Right_Upgrade', 'Left_Upgrade', 'Left_Upgrade_Amplifier'],
     headBone: 'Torso', color: '#eab308', lods: 1,
     slots: [
       { id: 'LCH', name: 'Left arm', options: [
@@ -117,7 +118,7 @@ export const FACTIONS: Record<FactionKey, FactionDef> = {
         opt('T3Engineering', 'Tech 3 Engineering Suite', ['Left_Upgrade']),
         opt('RegenAura', 'Restoration Field', ['Left_Upgrade']),
         opt('AdvancedRegenAura', 'Rapid Restoration Field', ['Left_Upgrade']),
-        opt('BlastAttack', 'Refracting Chronotron Amplifier', []),
+        opt('BlastAttack', 'Refracting Chronotron Amplifier', ['Left_Upgrade_Amplifier']),
       ] },
       { id: 'RCH', name: 'Right arm', options: [
         opt('RateOfFire', 'Chronotron Accelerator', ['Right_Upgrade']),

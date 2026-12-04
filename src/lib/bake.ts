@@ -1,6 +1,13 @@
 // Turns a skin recipe into the files the game loads: a mesh (stock ACU plus
-// added parts, same skeleton) and albedo / SpecTeam / normal textures in the
-// unique 2x layout.
+// added parts, same skeleton) and albedo / SpecTeam / normal textures.
+//
+// Two texture layouts:
+//   unique: 2x size, the stock atlas in one quadrant, islands the stock atlas
+//           shares (left/right) copied into the free space, part tiles after.
+//   stock:  the stock UVs stay as they are. Used where FAF ships its own mesh
+//           or SpecTeam for an ACU (see faf.ts): FAF's file only lines up with
+//           the stock layout. Shared islands stay shared, part tiles go into
+//           the gaps of the stock atlas.
 import { FactionDef, LodAsset, BONE_GROUPS, boneGroup, boneSide, hideableBones } from './acu';
 import { makeImage, RGBAImage } from './dds';
 import { ScmMesh, boneRestWorld } from './scm';
@@ -11,6 +18,7 @@ import { evalPattern, PatternCtx } from './patterns';
 import type { Skin, Layer, Finish, MaskSpec } from './skin';
 import { hexToRgb } from './skin';
 import { Anchors, placePart, boxUnwrap, PlacedPart } from './parts/place';
+import type { FafLock } from './faf';
 
 const FINISH_IDS: Finish[] = ['keep', 'matte', 'satin', 'metal', 'chrome', 'glow', 'team'];
 
@@ -35,6 +43,60 @@ export interface LodBase {
   shading: FactionShading;
   /** names of bones that upgrades can hide (subtree) */
   hideable: Set<string>;
+  /** files FAF replaces for this LOD (they are not exported) */
+  lock: FafLock;
+  /** stock UV layout instead of the unique 2x one */
+  stock: boolean;
+}
+
+function mergeSets(a: TexelSet, b: TexelSet): TexelSet {
+  if (!b.count) return a;
+  const cat = <T extends Int32Array | Float32Array | Uint8Array | Int16Array>(x: T, y: T): T => { const o = new (x.constructor as new (n: number) => T)(x.length + y.length); o.set(x); o.set(y, x.length); return o; };
+  return {
+    count: a.count + b.count, tex: cat(a.tex, b.tex), pos: cat(a.pos, b.pos), nrm: cat(a.nrm, b.nrm), bone: cat(a.bone, b.bone),
+    part: cat(a.part, b.part), L0: cat(a.L0, b.L0), tc0: cat(a.tc0, b.tc0), g0: cat(a.g0, b.g0),
+  };
+}
+
+/** Free rectangles of a texture, on a grid of cells clear of covered (or blocked) texels by margin. */
+function freeRects(covered: Uint8Array, W: number, H: number, cell: number, margin: number, blocked?: (i: number) => boolean): Bin[] {
+  const cw = Math.floor(W / cell), ch = Math.floor(H / cell);
+  const free = new Uint8Array(cw * ch);
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+    let ok = 1;
+    const x0 = Math.max(0, cx * cell - margin), x1 = Math.min(W, (cx + 1) * cell + margin);
+    const y0 = Math.max(0, cy * cell - margin), y1 = Math.min(H, (cy + 1) * cell + margin);
+    for (let y = y0; y < y1 && ok; y++) for (let x = x0; x < x1; x++) {
+      const i = y * W + x;
+      if (covered[i] || (blocked && blocked(i))) { ok = 0; break; }
+    }
+    free[cy * cw + cx] = ok;
+  }
+  // repeatedly take the largest all-free rectangle (histogram method)
+  const bins: Bin[] = [];
+  const heights = new Int32Array(cw);
+  for (let iter = 0; iter < 160; iter++) {
+    let best = { area: 0, x: 0, y: 0, w: 0, h: 0 };
+    heights.fill(0);
+    for (let cy = 0; cy < ch; cy++) {
+      for (let cx = 0; cx < cw; cx++) heights[cx] = free[cy * cw + cx] ? heights[cx] + 1 : 0;
+      const stack: number[] = [];
+      for (let cx = 0; cx <= cw; cx++) {
+        const h = cx < cw ? heights[cx] : 0;
+        while (stack.length && heights[stack[stack.length - 1]] >= h) {
+          const top = stack.pop()!;
+          const hh = heights[top], left = stack.length ? stack[stack.length - 1] + 1 : 0, w = cx - left;
+          // at least 2x2 cells; thinner gaps are useless for square tiles
+          if (hh >= 2 && w >= 2 && hh * w > best.area) best = { area: hh * w, x: left, y: cy - hh + 1, w, h: hh };
+        }
+        stack.push(cx);
+      }
+    }
+    if (!best.area) break;
+    bins.push({ x: best.x * cell, y: best.y * cell, w: best.w * cell, h: best.h * cell });
+    for (let y = best.y; y < best.y + best.h; y++) for (let x = best.x; x < best.x + best.w; x++) free[y * cw + x] = 0;
+  }
+  return bins;
 }
 
 function blitRect(src: RGBAImage, dst: RGBAImage, sx: number, sy: number, w: number, h: number, dx: number, dy: number) {
@@ -60,16 +122,17 @@ function meanColor(img: RGBAImage): [number, number, number, number] {
   return s.map((x) => Math.round(x / n)) as [number, number, number, number];
 }
 
-export function buildLodBase(def: FactionDef, src: LodAsset, lod: 0 | 1): LodBase {
+export function buildLodBase(def: FactionDef, src: LodAsset, lod: 0 | 1, lock: FafLock = { mesh: false, spec: false }): LodBase {
   const mesh = src.mesh;
+  const stock = lock.mesh || lock.spec;
   const W = src.albedo.width, H = src.albedo.height;
-  const W2 = W * 2, H2 = H * 2;
+  const W2 = stock ? W : W * 2, H2 = stock ? H : H * 2;
   const L = analyzeCharts(mesh, W, H);
   const pad = Math.max(2, Math.round(W / 256));
   const packer = new ShelfPacker([{ x: W, y: 0, w: W, h: H2 }, { x: 0, y: H, w: W, h: H }], 2);
   interface CopyOp { chart: number; sx: number; sy: number; w: number; h: number; dx: number; dy: number }
   const ops: CopyOp[] = [];
-  const copies = L.charts.map((c, i) => ({ c, i })).filter((x) => x.c.copy);
+  const copies = stock ? [] : L.charts.map((c, i) => ({ c, i })).filter((x) => x.c.copy);
   copies.sort((a, b) => (b.c.y1 - b.c.y0) - (a.c.y1 - a.c.y0));
   for (const { c, i } of copies) {
     const sx = Math.floor(c.x0) - pad, sy = Math.floor(c.y0) - pad;
@@ -88,6 +151,7 @@ export function buildLodBase(def: FactionDef, src: LodAsset, lod: 0 | 1): LodBas
   }
   // base textures
   const relayout = (img: RGBAImage, f: number, fill: [number, number, number, number]) => {
+    if (stock) return { width: img.width, height: img.height, data: img.data.slice() };
     const out = makeImage(img.width * 2, img.height * 2);
     fillImage(out, fill);
     blitRect(img, out, 0, 0, img.width, img.height, 0, 0);
@@ -103,21 +167,64 @@ export function buildLodBase(def: FactionDef, src: LodAsset, lod: 0 | 1): LodBas
   const owner = new Int32Array(W2 * H2).fill(-1);
   const bone = new Uint8Array(n);
   for (let v = 0; v < n; v++) bone[v] = mesh.boneIdx[v * 4];
-  const shared = new Set<number>();
-  L.charts.forEach((c) => { if (c.shared) c.tris.forEach((t) => shared.add(t)); });
-  const idxShared: number[] = [], idxRest: number[] = [];
-  for (let t = 0; t < mesh.indices.length / 3; t++) {
-    const tgt = shared.has(t) ? idxShared : idxRest;
-    tgt.push(mesh.indices[t * 3], mesh.indices[t * 3 + 1], mesh.indices[t * 3 + 2]);
+  let ymin = Infinity, ymax = -Infinity;
+  for (let v = 0; v < n; v++) { ymin = Math.min(ymin, mesh.pos[v * 3 + 1]); ymax = Math.max(ymax, mesh.pos[v * 3 + 1]); }
+  const height = ymax - ymin;
+  let acu: TexelSet;
+  if (!stock) {
+    const shared = new Set<number>();
+    L.charts.forEach((c) => { if (c.shared) c.tris.forEach((t) => shared.add(t)); });
+    const idxShared: number[] = [], idxRest: number[] = [];
+    for (let t = 0; t < mesh.indices.length / 3; t++) {
+      const tgt = shared.has(t) ? idxShared : idxRest;
+      tgt.push(mesh.indices[t * 3], mesh.indices[t * 3 + 1], mesh.indices[t * 3 + 2]);
+    }
+    const allIdx = new Uint32Array([...idxShared, ...idxRest]);
+    const tri = { pos: mesh.pos, nrm: mesh.normal, px, bone, indices: allIdx };
+    rasterOwners(tri, W2, H2, owner);
+    acu = buildTexelSet(tri, owner, W2, 0, () => -1);
+  } else {
+    // UVs past the texture edge wrap around (Cybran goes to u = 1.27): add shifted copies of those triangles
+    const P = Array.from(px), POS = Array.from(mesh.pos), NRM = Array.from(mesh.normal), B = Array.from(bone), IDX = Array.from(mesh.indices);
+    const nt = mesh.indices.length / 3;
+    for (let t = 0; t < nt; t++) {
+      const vs = [mesh.indices[t * 3], mesh.indices[t * 3 + 1], mesh.indices[t * 3 + 2]];
+      const xs = vs.map((v) => px[v * 2]), ys = vs.map((v) => px[v * 2 + 1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      if (x0 >= 0 && x1 <= W && y0 >= 0 && y1 <= H) continue;
+      for (const dx of [-W, 0, W]) for (const dy of [-H, 0, H]) {
+        if (!dx && !dy) continue;
+        if (x1 + dx < 0 || x0 + dx > W || y1 + dy < 0 || y0 + dy > H) continue;
+        for (const v of vs) {
+          IDX.push(B.length);
+          P.push(px[v * 2] + dx, px[v * 2 + 1] + dy);
+          POS.push(mesh.pos[v * 3], mesh.pos[v * 3 + 1], mesh.pos[v * 3 + 2]);
+          NRM.push(mesh.normal[v * 3], mesh.normal[v * 3 + 1], mesh.normal[v * 3 + 2]);
+          B.push(bone[v]);
+        }
+      }
+    }
+    const tri = { pos: Float32Array.from(POS), nrm: Float32Array.from(NRM), px: Float32Array.from(P), bone: Uint8Array.from(B), indices: Uint32Array.from(IDX) };
+    // Islands the stock atlas shares (left and right sides) own the same texels. Keep an owner from
+    // each side, so a brush stroke on either side reaches them.
+    rasterOwners(tri, W2, H2, owner);
+    const first = new Int32Array(W2 * H2).fill(-1);
+    rasterOwners(tri, W2, H2, first, 0, true);
+    const cen = (t: number, k: number) => (tri.pos[tri.indices[t * 3] * 3 + k] + tri.pos[tri.indices[t * 3 + 1] * 3 + k] + tri.pos[tri.indices[t * 3 + 2] * 3 + k]) / 3;
+    const far = (height * 0.03) ** 2;
+    for (let i = 0; i < first.length; i++) {
+      const a = owner[i], b = first[i];
+      if (b < 0 || a === b) { first[i] = -1; continue; }
+      const d = (cen(a, 0) - cen(b, 0)) ** 2 + (cen(a, 1) - cen(b, 1)) ** 2 + (cen(a, 2) - cen(b, 2)) ** 2;
+      if (d < far) first[i] = -1;
+    }
+    acu = mergeSets(buildTexelSet(tri, owner, W2, 0, () => -1), buildTexelSet(tri, first, W2, 0, () => -1));
   }
-  const allIdx = new Uint32Array([...idxShared, ...idxRest]);
-  const tri = { pos: mesh.pos, nrm: mesh.normal, px, bone, indices: allIdx };
-  rasterOwners(tri, W2, H2, owner);
-  const acu = buildTexelSet(tri, owner, W2, 0, () => -1);
   const covered = new Uint8Array(W2 * H2);
   for (let k = 0; k < acu.count; k++) covered[acu.tex[k]] = 1;
   const ring = computeRing(covered, W2, H2, pad + 1);
-  const shading = SHADING[def.shader];
+  // FAF's SpecTeam is what the game shows: every finish keeps the texture as it is
+  const shading: FactionShading = lock.spec ? { ...SHADING[def.shader], finish: () => null } : SHADING[def.shader];
   const eff = new Float32Array(3);
   const gHist = new Uint32Array(256), lHist = new Uint32Array(256);
   for (let k = 0; k < acu.count; k++) {
@@ -143,19 +250,22 @@ export function buildLodBase(def: FactionDef, src: LodAsset, lod: 0 | 1): LodBas
   }
   ratios.sort((x, y) => x - y);
   const density = Math.sqrt(ratios[Math.floor(ratios.length / 2)] || 1);
-  let ymin = Infinity, ymax = -Infinity;
-  for (let v = 0; v < n; v++) { ymin = Math.min(ymin, mesh.pos[v * 3 + 1]); ymax = Math.max(ymax, mesh.pos[v * 3 + 1]); }
-  const height = ymax - ymin;
   acu.grid = buildGrid(acu, height / 40);
   const groupIds = BONE_GROUPS.map((g) => g.id);
   const boneGroupIdx = Uint8Array.from(mesh.bones.map((b) => groupIds.indexOf(boneGroup(b.name, def))));
   const boneSideIdx = Int8Array.from(mesh.bones.map((b) => { const s = boneSide(b.name); return s === 'left' ? 1 : s === 'right' ? -1 : 0; }));
   const hideIdx = hideableBones(def, mesh);
   const hideable = new Set([...hideIdx].map((i) => mesh.bones[i].name.toLowerCase()));
+  // part tiles: free quadrants, or the gaps of the stock atlas. With FAF's SpecTeam the
+  // tiles must avoid its team colour and glow, which parts would otherwise pick up.
+  const sd = spec.data;
+  const freeBins = !stock ? packer.free()
+    : lock.mesh ? []
+    : freeRects(covered, W, H, Math.max(4, W >> 7), 2, lock.spec ? (i) => sd[i * 4 + 3] > 24 || sd[i * 4 + 2] > 30 : undefined);
   return {
     def, lod, src, W, H, W2, H2, px, albedo, spec, normals, extra, acu, covered, ring,
-    freeBins: packer.free(), density, height, boneGroupIdx, boneSideIdx,
-    medL: median(lHist), medG: median(gHist), shading, hideable,
+    freeBins, density, height, boneGroupIdx, boneSideIdx,
+    medL: median(lHist), medG: median(gHist), shading, hideable, lock, stock,
   };
 }
 
@@ -233,7 +343,8 @@ export function prepareBake(base: LodBase, skin: Skin, opts: BakeOptions): Prepa
   const mesh = base.src.mesh;
   // ---- parts geometry
   const placed: PlacedPart[] = [];
-  skin.parts.forEach((p, i) => { if (p.visible) placed.push(...placePart(p, i, opts.anchors, skin.meshes, skin.partScale ?? 1)); });
+  // on FAF's own mesh the game never sees our geometry, so parts are left out
+  if (!base.lock.mesh) skin.parts.forEach((p, i) => { if (p.visible) placed.push(...placePart(p, i, opts.anchors, skin.meshes, skin.partScale ?? 1)); });
   const partBones: (string | null)[] = skin.parts.map(() => null);
   const unwrapped = placed.map((p) => ({ p, u: boxUnwrap(p), bone: resolveBone(base, opts.lod0Mesh, p.bone) }));
   const live = unwrapped.filter((x) => x.bone >= 0);
@@ -254,7 +365,8 @@ export function prepareBake(base: LodBase, skin: Skin, opts: BakeOptions): Prepa
     }
     if (ok) break;
     scale *= 0.8;
-    if (attempt === 11) warnings.push('Parts use too much texture space; some textures are lower resolution.');
+    // the stock layout has little room by design (the notice in the editor says so)
+    if (attempt === 11 && !base.stock) warnings.push('Parts use too much texture space; some textures are lower resolution.');
   }
   // ---- merged vertex arrays
   const nAcu = mesh.vertexCount;

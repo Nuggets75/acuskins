@@ -4,6 +4,7 @@ import type { ScmBone } from '../lib/scm';
 import type { ScaAnim } from '../lib/sca';
 import type { Skin } from '../lib/skin';
 import type { RGBAImage } from '../lib/dds';
+import type { FafLock } from '../lib/faf';
 
 export interface MeshPayload {
   bones: ScmBone[];
@@ -20,6 +21,8 @@ export interface FactionInfo {
   bonesLod0: { name: string; parent: number; vertexCount: number }[];
   bonesLod1: string[];
   walk?: ScaAnim;
+  /** per LOD: files FAF ships itself, which a skin cannot replace */
+  locks: [FafLock, FafLock];
 }
 
 export interface BakeReply {
@@ -37,7 +40,7 @@ export interface BakeReply {
 }
 
 export type Request =
-  | { type: 'open'; file: Blob }
+  | { type: 'open'; file: Blob; faf?: Record<string, Uint8Array> }
   | { type: 'load'; faction: FactionKey }
   | { type: 'images'; images: { id: string; image: RGBAImage }[] }
   | { type: 'bake'; faction: FactionKey; lod: 0 | 1; skin: Skin; seq: number }

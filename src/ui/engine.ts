@@ -48,10 +48,10 @@ export class Engine {
 
   /** Opens units.scd (or the cached subset). cache is set when a full
    *  units.scd was opened: the ACU files only, small enough to keep. */
-  async open(file: Blob): Promise<{ factions: FactionKey[]; cache?: Blob }> {
+  async open(file: Blob, faf: Record<string, Uint8Array> = {}): Promise<{ factions: FactionKey[]; cache?: Blob }> {
     const p = this.waitFor('opened');
     this.sentImages.clear();
-    this.send({ type: 'open', file });
+    this.send({ type: 'open', file, faf });
     const r = await p;
     return { factions: r.factions, cache: r.cache };
   }

@@ -7,6 +7,7 @@ import { importModel } from './importModel';
 import { uid } from '../lib/skin';
 import { part as makePart } from '../lib/factory';
 import { toast } from './store';
+import { FafNotice, useMeshLocked } from './FafNotice';
 
 const CATS = ['Hats', 'Ears & horns', 'Costume', 'Accessories', 'Shapes'] as const;
 
@@ -22,6 +23,7 @@ export function PartsPanel() {
   }, []);
   const fileIn = useRef<HTMLInputElement>(null);
   const parts = skin?.parts ?? [];
+  const locked = useMeshLocked();
 
   const onImport = async (file: File) => {
     try {
@@ -46,12 +48,13 @@ export function PartsPanel() {
 
   return (
     <div className="parts">
+      <FafNotice only="mesh" />
       <div className="row gap">
-        <button className={lib ? 'on' : ''} onClick={() => setLib(!lib)}><Icon.plus /> Add part</button>
-        <button onClick={() => fileIn.current?.click()} title="Import a .glb, .gltf or .obj model"><Icon.upload /> Import model</button>
+        <button className={lib && !locked ? 'on' : ''} disabled={locked} onClick={() => setLib(!lib)}><Icon.plus /> Add part</button>
+        <button disabled={locked} onClick={() => fileIn.current?.click()} title="Import a .glb, .gltf or .obj model"><Icon.upload /> Import model</button>
         <input ref={fileIn} type="file" accept=".glb,.gltf,.obj" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = ''; }} />
       </div>
-      {lib && (
+      {lib && !locked && (
         <div className="part-library">
           {CATS.map((c) => (
             <div key={c} className="part-cat">

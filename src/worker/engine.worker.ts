@@ -6,6 +6,7 @@ import { loadAcu, FACTION_KEYS, FactionKey, AcuAsset, hasAcu, buildAcuCache, CAC
 import { buildLodBase, bake, prepareBake, runLayers, finishBake, LodBase, BakeResult, PreparedBake } from '../lib/bake';
 import { computeAnchors, Anchors } from '../lib/parts/place';
 import { buildArchive, lodFiles } from '../lib/pack';
+import { applyFafFiles, fafLock } from '../lib/faf';
 import type { RGBAImage } from '../lib/dds';
 import type { Request, Reply, MeshPayload, FactionInfo } from './protocol';
 import type { Skin } from '../lib/skin';
@@ -13,6 +14,8 @@ import type { Skin } from '../lib/skin';
 declare const self: DedicatedWorkerGlobalScope;
 
 let zip: ZipReader | null = null;
+/** FAF's own copies of some ACU files (see faf.ts), keyed by lower-case path */
+let fafFiles = new Map<string, Uint8Array>();
 const assets = new Map<FactionKey, Promise<AcuAsset>>();
 const bases = new Map<string, LodBase>();
 const anchorsOf = new Map<FactionKey, Anchors>();
@@ -30,7 +33,7 @@ const post = (r: Reply, transfer: Transferable[] = []) => self.postMessage(r, tr
 async function asset(f: FactionKey) {
   if (!zip) throw new Error('No units.scd opened');
   let p = assets.get(f);
-  if (!p) { p = loadAcu(zip, f); assets.set(f, p); }
+  if (!p) { p = loadAcu(zip, f).then((a) => { applyFafFiles(a, f, fafFiles); return a; }); assets.set(f, p); }
   return p;
 }
 
@@ -51,7 +54,7 @@ async function base(f: FactionKey, lod: 0 | 1) {
   let b = bases.get(key);
   if (!b) {
     const a = await asset(f);
-    b = buildLodBase(a.def, a.lods[lod], lod);
+    b = buildLodBase(a.def, a.lods[lod], lod, fafLock(f, lod));
     bases.set(key, b);
   }
   return b;
@@ -120,6 +123,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
     switch (msg.type) {
       case 'open': {
         zip = await ZipReader.open(msg.file);
+        fafFiles = new Map(Object.entries(msg.faf ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
         assets.clear(); bases.clear(); anchorsOf.clear(); prepared.clear(); snaps.clear(); lastLayers.clear();
         const ok = FACTION_KEYS.filter((f) => hasAcu(zip!, f));
         if (!ok.length) throw new Error('This file does not contain the ACU models. Pick units.scd from the gamedata folder of Forged Alliance.');
@@ -139,6 +143,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
           faction: msg.faction, anchors: anc, height: b.height,
           bonesLod0: m0.bones.map((bn, i) => ({ name: bn.name, parent: bn.parent, vertexCount: counts[i] })),
           bonesLod1: a.lods[1].mesh.bones.map((bn) => bn.name),
+          locks: [fafLock(msg.faction, 0), fafLock(msg.faction, 1)],
           walk: a.walk,
         };
         post({ type: 'loaded', info });
