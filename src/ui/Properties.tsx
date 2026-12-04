@@ -57,7 +57,8 @@ function SkinProps({ skin }: { skin: Skin | null }) {
       )}
       <Section title="How it works">
         <ul className="tips">
-          <li>Right-drag or left-drag on empty space rotates the view, middle-drag zooms, and with the brush active, left-drag paints.</li>
+          <li>The keys work like Blender: middle-drag orbits, Shift+middle-drag pans, the wheel zooms, numpad 1 / 3 / 7 give front, side and top views. Left-drag on empty space orbits too. Press F1 for the full list.</li>
+          <li>Click a part on the model to select it and drag it to move it, or press G, R or S to move, rotate or resize it, then X, Y or Z to lock an axis.</li>
           <li>Use the Upgrades menu in the viewport to check your skin with every upgrade, since upgrades add armour and guns.</li>
           <li>Team colour areas keep showing each player's colour unless a layer covers them.</li>
           <li>When you are done, use Install in game. Your skins are visible only on your PC, on every ACU of that faction.</li>

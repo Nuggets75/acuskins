@@ -28,6 +28,8 @@ export interface BakeReply {
   mesh: MeshPayload;
   albedo: RGBAImage; spec: RGBAImage; normals: RGBAImage;
   partBones: (string | null)[];
+  /** [partIndex, firstVertex, endVertex, mirrored 0/1] per placed part copy */
+  partRanges: number[];
   warnings: string[];
   ms: number;
   /** id of the request this answers */

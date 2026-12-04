@@ -46,6 +46,20 @@ export interface State {
   sourceName: string;
   /** skins the user saved as their own presets */
   userPresets: Skin[];
+  /** a running G / R / S / brush operation: header text shown over the viewport */
+  modal: ModalInfo | null;
+  panels: { left: boolean; right: boolean };
+  helpOpen: boolean;
+}
+
+export interface ModalInfo {
+  title: string;
+  detail: string;
+  keys: string;
+  /** screen line from the pivot to the mouse (rotate / scale), client pixels */
+  line?: [number, number, number, number];
+  /** brush size circle, client pixels */
+  circle?: { x: number; y: number; r: number; fill?: number };
 }
 
 const initial: State = {
@@ -56,6 +70,7 @@ const initial: State = {
   tool: 'orbit',
   brush: { color: '#ff3d8b', finish: 'satin', glow: 0.5, radius: 0.025, hardness: 0.6, opacity: 1, mirror: true, erase: false },
   baking: false, lastBake: null, toast: null, exportOpen: false, gameDir: null, sourceName: '', userPresets: [],
+  modal: null, panels: { left: true, right: true }, helpOpen: false,
 };
 
 let state = initial;
@@ -93,6 +108,19 @@ export function editSkin(fn: (s: Skin) => Skin | void, coalesce?: string) {
   coalesceKey = coalesce ?? null;
   if (coalesce) coalesceTimer = setTimeout(() => { coalesceKey = null; }, 600);
   store.set({ pack, past: merge ? s.past : [...s.past.slice(-80), s.pack], future: [] });
+}
+
+/** Show a skin without touching undo history (live preview while dragging). */
+export function previewSkin(skin: Skin) {
+  const s = state;
+  store.set({ pack: { ...s.pack, [s.faction]: skin } });
+}
+
+/** End a preview: one undo step from the snapshot, or restore it when nothing changed. */
+export function commitPreview(snap: { pack: Pack; past: Pack[]; future: Pack[] }, changed: boolean) {
+  coalesceKey = null;
+  if (!changed) { store.set({ pack: snap.pack, past: snap.past, future: snap.future }); return; }
+  store.set({ past: [...snap.past.slice(-80), snap.pack], future: [] });
 }
 
 export function setSkin(f: FactionKey, skin: Skin | null) {

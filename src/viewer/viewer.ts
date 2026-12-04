@@ -24,7 +24,20 @@ export interface PickResult {
   point: THREE.Vector3; // model space
   normal: THREE.Vector3; // model space
   bone: number;
+  /** first vertex of the hit triangle (maps a hit to a part) */
+  vertex: number;
+  /** interpolated texture coordinate */
+  uv: THREE.Vector2;
 }
+
+export type ViewName = 'front' | 'back' | 'right' | 'left' | 'top' | 'bottom';
+
+/** camera directions (from the target) for the numpad views; the ACU faces +Z */
+const VIEW_DIRS: Record<ViewName, [number, number, number]> = {
+  front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0],
+};
+const PERSP_FOV = 32;
+const ORTHO_FOV = 1.2;
 
 function toTexture(img: RGBAImage): THREE.DataTexture {
   const t = new THREE.DataTexture(img.data, img.width, img.height, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -116,6 +129,14 @@ export class AcuViewer {
   onFrame?: () => void;
   private resizeObs: ResizeObserver;
   private scale = 1;
+  private height = 1;
+  /** fake orthographic view: a very narrow field of view from far away, so picking,
+   *  gizmos and overlays keep working with the one perspective camera */
+  ortho = false;
+  /** ortho was switched on by a numpad view and ends when the user orbits */
+  private autoOrtho = false;
+  private tween: { t0: number; ms: number; fromDir: THREE.Vector3; rot: THREE.Quaternion; fromDist: number; toDist: number; fromTarget: THREE.Vector3; toTarget: THREE.Vector3 } | null = null;
+  onViewChange?: () => void;
 
   constructor(public container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -132,7 +153,17 @@ export class AcuViewer {
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 0.8;
     this.controls.maxDistance = 25;
-    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    // Blender: middle-drag orbits, Shift+middle pans, Ctrl+middle zooms, wheel zooms.
+    // Left-drag on empty space also orbits and right-drag pans, for mice without a usable wheel button.
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
+    this.renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.button === 1) this.controls.mouseButtons.MIDDLE = e.ctrlKey ? THREE.MOUSE.DOLLY : THREE.MOUSE.ROTATE;
+    }, true);
+    // orbiting out of a numpad view goes back to perspective (Blender's Auto Perspective)
+    this.controls.addEventListener('start', () => {
+      this.tween = null;
+      if (this.autoOrtho && (this.controls as unknown as { state: number }).state === 0) this.setOrtho(false);
+    });
     this.material = makeAcuMaterial(makeEnvMap());
     // ground with soft contact shadow
     const gc = document.createElement('canvas');
@@ -219,10 +250,135 @@ export class AcuViewer {
     this.root.scale.setScalar(uniformScale);
     const h = height * uniformScale;
     this.ground.scale.setScalar(Math.max(1, h * 0.9));
+    this.height = height;
+    this.setOrtho(false);
+    this.tween = null;
     this.controls.target.set(0, h * 0.55, 0);
     const d = h * 2.6 + 1.5;
     this.camera.position.set(d * 0.55, h * 0.9, d * 0.85);
     this.controls.update();
+  }
+
+  /** the angled view the editor opens with */
+  homeView() {
+    const h = this.height * this.scale;
+    const d = h * 2.6 + 1.5;
+    const dir = new THREE.Vector3(d * 0.55, h * 0.9 - h * 0.55, d * 0.85);
+    this.animateTo(dir.clone().normalize(), dir.length() * this.orthoFactor(), new THREE.Vector3(0, h * 0.55, 0));
+    if (this.autoOrtho) this.setOrtho(false);
+  }
+
+  /** numpad views; they switch to ortho like Blender does */
+  view(name: ViewName) {
+    const [x, y, z] = VIEW_DIRS[name];
+    // a hair off the pole so the orbit controls keep a defined up direction (front of the ACU at the bottom in top view)
+    const dir = new THREE.Vector3(x, y, z + (y !== 0 ? 1e-4 : 0)).normalize();
+    if (!this.ortho) { this.setOrtho(true); this.autoOrtho = true; }
+    this.animateTo(dir, this.camera.position.distanceTo(this.controls.target), this.controls.target.clone());
+  }
+
+  /** orbit by angles in radians (numpad 4/6/8/2) */
+  orbit(left: number, up: number) {
+    if (this.autoOrtho) this.setOrtho(false);
+    this.controls.rotateLeft(left);
+    this.controls.rotateUp(up);
+  }
+
+  zoom(factor: number) {
+    if (factor > 1) this.controls.dollyIn(factor); else this.controls.dollyOut(1 / factor);
+  }
+
+  /** centre the view on a model-space point and fit a model-space radius */
+  frame(point: THREE.Vector3, radius: number) {
+    const target = point.clone().multiplyScalar(this.scale);
+    const r = Math.max(radius * this.scale, 0.05);
+    const fov = (PERSP_FOV * Math.PI) / 180;
+    const dist = Math.max(this.controls.minDistance / this.orthoFactor(), (r / Math.sin(fov / 2)) * 1.15);
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.animateTo(dir, dist * this.orthoFactor(), target);
+  }
+
+  frameAll() {
+    const h = this.height;
+    this.frame(new THREE.Vector3(0, h * 0.55, 0), h * 0.62);
+  }
+
+  private orthoFactor() {
+    return this.ortho ? Math.tan((PERSP_FOV * Math.PI) / 360) / Math.tan((ORTHO_FOV * Math.PI) / 360) : 1;
+  }
+
+  setOrtho(on: boolean) {
+    this.autoOrtho = false;
+    if (on === this.ortho) return;
+    const before = this.orthoFactor();
+    this.ortho = on;
+    const k = this.orthoFactor() / before;
+    if (this.tween) { this.tween.fromDist *= k; this.tween.toDist *= k; }
+    const off = this.camera.position.clone().sub(this.controls.target).multiplyScalar(k);
+    this.camera.position.copy(this.controls.target).add(off);
+    this.camera.fov = on ? ORTHO_FOV : PERSP_FOV;
+    const f = this.orthoFactor();
+    this.controls.minDistance = 0.8 * f;
+    this.controls.maxDistance = 25 * f;
+    this.camera.near = on ? off.length() * 0.2 : 0.05;
+    this.camera.far = on ? off.length() * 4 : 200;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.onViewChange?.();
+  }
+
+  private animateTo(dir: THREE.Vector3, dist: number, target: THREE.Vector3, ms = 220) {
+    const fromDir = this.camera.position.clone().sub(this.controls.target);
+    const fromDist = fromDir.length();
+    fromDir.normalize();
+    this.tween = {
+      t0: performance.now(), ms, fromDir, rot: new THREE.Quaternion().setFromUnitVectors(fromDir, dir.clone().normalize()),
+      fromDist, toDist: dist, fromTarget: this.controls.target.clone(), toTarget: target.clone(),
+    };
+  }
+
+  private stepTween() {
+    const tw = this.tween;
+    if (!tw) return;
+    const k = Math.min(1, (performance.now() - tw.t0) / tw.ms);
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    const q = new THREE.Quaternion().slerp(tw.rot, e);
+    const dir = tw.fromDir.clone().applyQuaternion(q);
+    const dist = tw.fromDist + (tw.toDist - tw.fromDist) * e;
+    this.controls.target.lerpVectors(tw.fromTarget, tw.toTarget, e);
+    this.camera.position.copy(this.controls.target).addScaledVector(dir, dist);
+    if (this.ortho) { this.camera.near = dist * 0.2; this.camera.far = dist * 4; this.camera.updateProjectionMatrix(); }
+    if (k >= 1) this.tween = null;
+  }
+
+  /** ray through a screen point, in model space */
+  rayAt(clientX: number, clientY: number): THREE.Ray {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(ndc, this.camera);
+    const inv = this.root.matrixWorld.clone().invert();
+    return new THREE.Ray(rc.ray.origin.clone().applyMatrix4(inv), rc.ray.direction.clone().transformDirection(inv));
+  }
+
+  /** model-space point to client (page) pixels */
+  toClient(p: THREE.Vector3): THREE.Vector2 {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const v = this.project(p);
+    return new THREE.Vector2(v.x + rect.left, v.y + rect.top);
+  }
+
+  /** camera position in model space */
+  cameraModel(): THREE.Vector3 {
+    return this.camera.position.clone().applyMatrix4(this.root.matrixWorld.clone().invert());
+  }
+
+  /** screen pixels per model unit at a model-space point */
+  pixelsPerUnit(p: THREE.Vector3): number {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const w = p.clone().applyMatrix4(this.root.matrixWorld);
+    const dist = Math.max(1e-6, w.distanceTo(this.camera.position));
+    return (rect.height / (2 * dist * Math.tan((this.camera.fov * Math.PI) / 360))) * this.scale;
   }
 
   get modelScale() { return this.scale; }
@@ -387,7 +543,12 @@ export class AcuViewer {
         .addScaledVector(new THREE.Vector3().fromBufferAttribute(nAttr, h.face.b), bc.y)
         .addScaledVector(new THREE.Vector3().fromBufferAttribute(nAttr, h.face.c), bc.z)
         .normalize();
-      return { point: p, normal: n, bone };
+      const uvA = this.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
+      const uv = new THREE.Vector2()
+        .addScaledVector(new THREE.Vector2().fromBufferAttribute(uvA, h.face.a), bc.x)
+        .addScaledVector(new THREE.Vector2().fromBufferAttribute(uvA, h.face.b), bc.y)
+        .addScaledVector(new THREE.Vector2().fromBufferAttribute(uvA, h.face.c), bc.z);
+      return { point: p, normal: n, bone, vertex: h.face.a, uv };
     }
     return null;
   }
@@ -407,6 +568,7 @@ export class AcuViewer {
       this.animTime += dt * this.animSpeed;
       this.updateBones();
     }
+    this.stepTween();
     this.controls.update();
     // studio lighting: the sun sits above-left behind the camera, so the side
     // you look at is always lit

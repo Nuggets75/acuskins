@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useStore, store, editSkin } from './store';
 import { addPart, duplicatePart, ensureSkin } from './actions';
 import { PARTS, PART_BY_ID } from '../lib/parts/library';
@@ -14,6 +14,12 @@ export function PartsPanel() {
   const skin = useStore((s) => s.pack[s.faction]);
   const sel = useStore((s) => s.selection);
   const [lib, setLib] = useState(!skin || skin.parts.length === 0);
+  // Shift+A opens the library
+  useEffect(() => {
+    const open = () => setLib(true);
+    window.addEventListener('acu-open-library', open);
+    return () => window.removeEventListener('acu-open-library', open);
+  }, []);
   const fileIn = useRef<HTMLInputElement>(null);
   const parts = skin?.parts ?? [];
 

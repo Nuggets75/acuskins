@@ -175,6 +175,8 @@ export interface BakeResult {
   extra: { name: string; format: 'DXT1' | 'DXT5'; image: RGBAImage }[];
   /** per part index: bone used (or null if dropped on this LOD) */
   partBones: (string | null)[];
+  /** which merged-mesh vertices belong to which part: [partIndex, start, end, mirrored 0/1] per placed copy */
+  partRanges: number[];
   warnings: string[];
 }
 
@@ -184,6 +186,7 @@ export interface PreparedBake {
   albedo: RGBAImage; spec: RGBAImage; normals: RGBAImage;
   extra: BakeResult['extra'];
   partBones: (string | null)[];
+  partRanges: number[];
   warnings: string[];
   sets: TexelSet[];
   partRing: Ring | null;
@@ -278,9 +281,11 @@ export function prepareBake(base: LodBase, skin: Skin, opts: BakeOptions): Prepa
   const partSuv = new Float32Array(nPart * 2), partHasSuv = new Uint8Array(nPart), partIdxOf = new Int16Array(nPart);
   const partIdx: number[] = [];
   let vo = 0, io = mesh.indices.length;
+  const partRanges: number[] = [];
   live.forEach((x, li) => {
     const u = x.u, t = tiles[li];
     const nv = u.pos.length / 3;
+    partRanges.push(x.p.partIndex, nAcu + vo, nAcu + vo + nv, x.p.mirrored ? 1 : 0);
     for (let v = 0; v < nv; v++) {
       const gv = nAcu + vo + v;
       for (let k = 0; k < 3; k++) { out.pos[gv * 3 + k] = u.pos[v * 3 + k]; out.normal[gv * 3 + k] = u.nrm[v * 3 + k]; }
@@ -347,7 +352,7 @@ export function prepareBake(base: LodBase, skin: Skin, opts: BakeOptions): Prepa
   }
 
   return {
-    mesh: out, albedo, spec, normals, extra: base.extra, partBones, warnings,
+    mesh: out, albedo, spec, normals, extra: base.extra, partBones, partRanges, warnings,
     sets: [base.acu, parts].filter(Boolean) as TexelSet[], partRing,
   };
 }
@@ -371,7 +376,7 @@ export function finishBake(base: LodBase, prep: PreparedBake, albedo: Uint8Array
   }
   return {
     mesh: prep.mesh, albedo: { width: W2, height: H2, data: albedo }, spec: { width: W2, height: H2, data: spec },
-    normals, extra: prep.extra, partBones: prep.partBones, warnings: prep.warnings,
+    normals, extra: prep.extra, partBones: prep.partBones, partRanges: prep.partRanges, warnings: prep.warnings,
   };
 }
 

@@ -158,7 +158,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         const normals = { ...result.normals, data: result.normals.data.slice() };
         post({
           type: 'baked',
-          result: { faction: msg.faction, lod: msg.lod, mesh, albedo, spec, normals, partBones: result.partBones, warnings: result.warnings, ms: performance.now() - t, seq: msg.seq },
+          result: { faction: msg.faction, lod: msg.lod, mesh, albedo, spec, normals, partBones: result.partBones, partRanges: result.partRanges, warnings: result.warnings, ms: performance.now() - t, seq: msg.seq },
         }, [albedo.data.buffer, spec.data.buffer, normals.data.buffer, mesh.pos.buffer, mesh.normal.buffer, mesh.tangent.buffer, mesh.binormal.buffer, mesh.uv.buffer, mesh.bone.buffer, mesh.indices.buffer].filter((x, i, arr) => arr.indexOf(x) === i) as Transferable[]);
         break;
       }
